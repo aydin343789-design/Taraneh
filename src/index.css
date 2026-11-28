@@ -3,7 +3,7 @@
 @layer base {
   :root {
     --font-sans: 'Vazirmatn', system-ui, -apple-system, sans-serif;
-    --font-poetic: 'Amiri', 'Cormorant Garamond', Georgia, serif;
+    --font-poetic: 'Vazirmatn', 'Amiri', 'Cormorant Garamond', Georgia, serif;
     --font-mono: 'JetBrains Mono', monospace;
   }
 
@@ -16,7 +16,7 @@
 }
 
 .font-poetic {
-  font-family: 'Amiri', 'Cormorant Garamond', Georgia, serif;
+  font-family: 'Vazirmatn', 'Amiri', 'Cormorant Garamond', Georgia, serif;
 }
 
 .font-latin-serif {
@@ -44,4 +44,13 @@
 
 ::-webkit-scrollbar-thumb:hover {
   background: #D4AF37;
+}
+
+.scrollbar-none {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.scrollbar-none::-webkit-scrollbar {
+  display: none;
 }

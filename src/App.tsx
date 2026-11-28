@@ -49,10 +49,14 @@ import {
   Cloud,
   Guitar,
   Sliders,
-  Volume2
+  Volume2,
+  ChevronLeft,
+  ChevronRight,
+  Feather
 } from 'lucide-react';
 import { SongGenerationResult, SongQualityAudit } from '../server';
 import { PERSIAN_SONGBOOK, SongbookEntry } from './data/persianSongbook';
+import { LITERARY_WORKS, LiteraryWorkEntry } from './data/persianLiteraryDb';
 
 interface ChatMessage {
   id: string;
@@ -602,11 +606,23 @@ export default function App() {
   const [historySearch, setHistorySearch] = useState<string>('');
   const [selectedHistorySong, setSelectedHistorySong] = useState<SavedSong | null>(null);
 
-  // Persian Songbook State (کتاب ترانه ترانه‌سراهای معروف ایران از قدیم تا جدید)
+  // Persian Songbook & Literary Treasury State (گنجینه شاهنامه، شعر فارسی و کتاب ترانه)
   const [isSongbookOpen, setIsSongbookOpen] = useState<boolean>(false);
+  const [treasuryTab, setTreasuryTab] = useState<'literary' | 'songbook'>('literary');
+  const [literaryEraFilter, setLiteraryEraFilter] = useState<'all' | 'shahnameh' | 'classical' | 'modern'>('all');
   const [songbookSearch, setSongbookSearch] = useState<string>('');
   const [songbookCategory, setSongbookCategory] = useState<string>('all');
   const [activeSongbookEntry, setActiveSongbookEntry] = useState<SongbookEntry | null>(null);
+  const [activeLiteraryWork, setActiveLiteraryWork] = useState<LiteraryWorkEntry | null>(null);
+
+  // Horizontal Train-Rail Refs & Drag State
+  const optionsRailRef = useRef<HTMLDivElement>(null);
+  const railDragRef = useRef<{ isDown: boolean; startX: number; scrollLeft: number; moved: boolean }>({
+    isDown: false,
+    startX: 0,
+    scrollLeft: 0,
+    moved: false,
+  });
 
   // Manual Lyric / Song Editing Modal State (ویرایش ترانه توسط مخاطب)
   const [manualEditState, setManualEditState] = useState<{
@@ -869,13 +885,97 @@ ${song.composerNote}
       if (foundTempo) setSelectedTempo(foundTempo.label);
     }
 
-    const inspirationPrompt = `یک ترانه با الهام از مکتب ترانه‌سرایی «${entry.lyricist}» (مشابه شاهکار جاودان «${entry.title}»)، با وزن عروضی «${entry.poeticMeter || 'عروضی و مقفا'}» و داستانی با عمق احساسی و بدون قافیه تکراری بنویس.`;
+    const inspirationPrompt = `یک ترانه در سبک و فضای احساسی «${entry.title}» (${entry.lyricist}) بنویس، با وزن «${entry.poeticMeter || 'موزون'}» درباره دلدادگی، دلتنگی و عبور از شب.`;
     setInputText(inspirationPrompt);
     setIsSongbookOpen(false);
     setActiveSongbookEntry(null);
     if (textareaRef.current) {
       setTimeout(() => textareaRef.current?.focus(), 150);
     }
+  };
+
+  // Literary DB Inspiration Handler (الهام‌گیری از شاهنامه و گنجینه شعر فارسی)
+  const handleApplyLiteraryInspiration = (work: LiteraryWorkEntry) => {
+    const matchedGenre =
+      GENRE_OPTIONS.find((opt) => opt.id === work.recommendedGenreId) ||
+      (work.recommendedGenreId === 'ballad_crescendo'
+        ? GENRE_OPTIONS.find((opt) => opt.id === 'pop_golden_era')
+        : undefined) ||
+      GENRE_OPTIONS[0];
+    setSelectedGenre(matchedGenre.label);
+
+    if (work.era === 'shahnameh') {
+      const st = SONG_TYPE_OPTIONS.find((o) => o.id === 'storytelling_epic') || SONG_TYPE_OPTIONS[0];
+      setSelectedSongType(st.label);
+    } else if (work.era === 'classical') {
+      const st = SONG_TYPE_OPTIONS.find((o) => o.id === 'ghazal_tasnif') || SONG_TYPE_OPTIONS[0];
+      setSelectedSongType(st.label);
+    } else {
+      const st =
+        SONG_TYPE_OPTIONS.find((o) => o.id === 'sheer_nou_nimai') ||
+        SONG_TYPE_OPTIONS.find((o) => o.id === 'chahar_pareh') ||
+        SONG_TYPE_OPTIONS[1];
+      setSelectedSongType(st.label);
+    }
+
+    const foundMood = MOOD_OPTIONS.find(
+      (m) => m.label.includes(work.recommendedMoodKeyword) || m.id.includes(work.recommendedMoodKeyword)
+    );
+    if (foundMood) setSelectedMood(foundMood.label);
+
+    const imageryHint = work.imageryBank.slice(0, 3).join('، ');
+    const promptText = `درباره «${work.themes.slice(0, 3).join('، ')}» با تصاویر ${imageryHint} و در ضرب‌آهنگ «${work.poeticMeter}» (${work.author}) بسرای.`;
+    setInputText(promptText);
+    setIsSongbookOpen(false);
+    setActiveLiteraryWork(null);
+    if (textareaRef.current) {
+      setTimeout(() => textareaRef.current?.focus(), 150);
+    }
+  };
+
+  // Horizontal Train-Rail Scroll & Drag Helpers
+  const scrollOptionsRail = (direction: 'prev' | 'next') => {
+    const el = optionsRailRef.current;
+    if (!el) return;
+    // In RTL, scrolling toward earlier items (right) is positive delta, next items (left) is negative delta
+    const delta = direction === 'prev' ? 260 : -260;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
+  };
+
+  const handleRailWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const el = optionsRailRef.current;
+    if (!el) return;
+    if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+      el.scrollLeft -= e.deltaY;
+    }
+  };
+
+  const handleRailMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = optionsRailRef.current;
+    if (!el) return;
+    railDragRef.current = {
+      isDown: true,
+      startX: e.pageX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handleRailMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = optionsRailRef.current;
+    if (!el || !railDragRef.current.isDown) return;
+    const dx = e.pageX - railDragRef.current.startX;
+    if (Math.abs(dx) > 6) {
+      railDragRef.current.moved = true;
+    }
+    el.scrollLeft = railDragRef.current.scrollLeft - dx;
+  };
+
+  const handleRailMouseUpOrLeave = () => {
+    railDragRef.current.isDown = false;
+    setTimeout(() => {
+      railDragRef.current.moved = false;
+    }, 60);
   };
 
   const handleDownloadSongbookEntry = (entry: SongbookEntry) => {
@@ -1337,7 +1437,7 @@ ${entry.lyrics}
                 </span>
               </div>
 
-              {/* Persian Songbook Button in Drawer */}
+              {/* Persian Literary Treasury & Songbook Button in Drawer */}
               <button
                 type="button"
                 onClick={() => {
@@ -1348,10 +1448,10 @@ ${entry.lyrics}
               >
                 <div className="flex items-center gap-2 text-[#D4AF37]">
                   <BookOpen className="w-4 h-4 text-[#D4AF37]" />
-                  <span>کتاب ترانه ایرانیان (از قدیم تا جدید)</span>
+                  <span>گنجینه شاهنامه، شعر و ترانه</span>
                 </div>
                 <span className="text-[10px] bg-[#D4AF37] text-black font-extrabold px-1.5 py-0.5 rounded-full">
-                  {PERSIAN_SONGBOOK.length} ترانه
+                  {LITERARY_WORKS.length + PERSIAN_SONGBOOK.length} اثر
                 </span>
               </button>
 
@@ -2242,7 +2342,7 @@ ${entry.lyrics}
         </div>
       )}
 
-      {/* Persian Songbook Main Modal (کتاب ترانه ترانه‌سراهای معروف ایرانی) */}
+      {/* Persian Literary Treasury & Songbook Main Modal (گنجینه شاهنامه، شعر فارسی و کتاب ترانه) */}
       {isSongbookOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
           <div
@@ -2251,258 +2351,562 @@ ${entry.lyrics}
           />
           <div className="relative z-10 w-full max-w-5xl bg-[#0F121C] border border-[#D4AF37]/50 rounded-2xl p-4 sm:p-6 shadow-2xl space-y-4 max-h-[94vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0 gap-2">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/25 to-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center text-[#D4AF37] shadow-md">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-500/25 to-[#D4AF37]/20 border border-[#D4AF37]/50 flex items-center justify-center text-[#D4AF37] shadow-md shrink-0">
                   <BookOpen className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="text-base sm:text-lg font-bold text-[#F4EFE6]">
-                      کتاب ترانه ایرانیان (از قدیم تا جدید)
+                      گنجینه شاهنامه، شعر فارسی و کتاب ترانه
                     </h3>
                     <span className="text-[10px] bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40 px-2 py-0.5 rounded-full font-bold">
-                      {PERSIAN_SONGBOOK.length} شاهکار ماندگار
+                      {LITERARY_WORKS.length + PERSIAN_SONGBOOK.length} مرجع ادبی آفلاین و آنلاین
                     </span>
                   </div>
                   <p className="text-xs text-[#A69F91] mt-0.5">
-                    مجموعه غنی از شاهکارهای ترانه‌سرایان بزرگ ایران همراه با وزن عروضی، تحلیل ادبی، متن پیراسته و الهام‌گیری مستقیم در استودیو
+                    دیتابیس جامع شاهنامه فردوسی، دیوان بزرگان ادب کهن، شعر نو و ترانه‌های ماندگار برای الگوبرداری و سرایش حرفه‌ای
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setIsSongbookOpen(false)}
-                className="p-1.5 rounded-lg text-[#8E8779] hover:text-[#F4EFE6] hover:bg-white/5 cursor-pointer transition-colors"
-                title="بستن کتاب ترانه"
+                className="p-2 rounded-lg text-[#8E8779] hover:text-[#F4EFE6] hover:bg-white/5 cursor-pointer transition-colors"
+                title="بستن گنجینه ادبی"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Filter & Search Bar */}
-            <div className="space-y-3 shrink-0">
-              <div className="flex flex-col sm:flex-row gap-2.5">
-                <div className="relative flex-1">
-                  <input
-                    type="text"
-                    placeholder="جستجو در ترانه‌ها، نام ترانه‌سرا (فروغ، جنتی‌عطایی، سرفراز، بمانی...)، خواننده، وزن عروضی یا متن..."
-                    value={songbookSearch}
-                    onChange={(e) => setSongbookSearch(e.target.value)}
-                    className="w-full h-10 pr-9 pl-9 rounded-xl bg-[#141724] border border-white/10 text-xs text-[#F4EFE6] placeholder-[#696357] focus:outline-none focus:border-[#D4AF37]/60"
-                  />
-                  <Search className="w-4 h-4 text-[#8E8779] absolute right-3 top-3 pointer-events-none" />
-                  {songbookSearch && (
-                    <button
-                      type="button"
-                      onClick={() => setSongbookSearch('')}
-                      className="absolute left-3 top-3 text-[#8E8779] hover:text-[#F4EFE6] cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Category Badges Tabs */}
-              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-                {[
-                  { id: 'all', label: 'همه ترانه‌ها', count: PERSIAN_SONGBOOK.length },
-                  {
-                    id: 'farrokhzad',
-                    label: 'مکتب فرخزاد (فروغ و فریدون)',
-                    count: PERSIAN_SONGBOOK.filter((s) => s.era === 'farrokhzad').length,
-                  },
-                  {
-                    id: 'golden',
-                    label: 'عصر طلایی (جنتی‌عطایی، سرفراز، شهیار، زویا، هما)',
-                    count: PERSIAN_SONGBOOK.filter((s) => s.era === 'golden').length,
-                  },
-                  {
-                    id: 'classic',
-                    label: 'تصنیف و کهن (رهی، سیمین، بیژن ترقی)',
-                    count: PERSIAN_SONGBOOK.filter((s) => s.era === 'classic').length,
-                  },
-                  {
-                    id: 'contemporary',
-                    label: 'معاصر (یداللهی، بمانی، برزویی، گلرویی)',
-                    count: PERSIAN_SONGBOOK.filter((s) => s.era === 'contemporary').length,
-                  },
-                  {
-                    id: 'rap_protest',
-                    label: 'هیپ‌هاپ داستانی و اجتماعی (یاس)',
-                    count: PERSIAN_SONGBOOK.filter((s) => s.era === 'rap_protest').length,
-                  },
-                ].map((cat) => {
-                  const isCurrent = songbookCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSongbookCategory(cat.id)}
-                      className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                        isCurrent
-                          ? 'bg-[#D4AF37] text-[#090A0F] shadow-sm'
-                          : 'bg-[#151827] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
-                      }`}
-                    >
-                      <span>{cat.label}</span>
-                      <span
-                        className={`text-[10px] px-1.5 py-0.2 rounded-full font-mono ${
-                          isCurrent
-                            ? 'bg-black/20 text-[#090A0F]'
-                            : 'bg-white/5 text-[#8E8779]'
-                        }`}
-                      >
-                        {cat.count}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            {/* Dual Switcher: Literary DB (Shahnameh & Poetry) vs Songbook */}
+            <div className="flex items-center gap-2 p-1 bg-[#141724] rounded-xl border border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTreasuryTab('literary')}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                  treasuryTab === 'literary'
+                    ? 'bg-[#D4AF37] text-[#090A0F] shadow-sm'
+                    : 'text-[#A69F91] hover:text-[#F4EFE6]'
+                }`}
+              >
+                <Feather className="w-4 h-4 shrink-0" />
+                <span>گنجینه شاهنامه و شعر فارسی ({LITERARY_WORKS.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setTreasuryTab('songbook')}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
+                  treasuryTab === 'songbook'
+                    ? 'bg-[#D4AF37] text-[#090A0F] shadow-sm'
+                    : 'text-[#A69F91] hover:text-[#F4EFE6]'
+                }`}
+              >
+                <Music className="w-4 h-4 shrink-0" />
+                <span>کتاب ترانه ایرانیان ({PERSIAN_SONGBOOK.length})</span>
+              </button>
             </div>
 
-            {/* Song Cards Grid */}
+            {/* Search & Era Filter Bar */}
+            <div className="space-y-2.5 shrink-0">
+              <div className="relative">
+                <input
+                  type="text"
+                  placeholder={
+                    treasuryTab === 'literary'
+                      ? 'جستجو در شاهنامه، حافظ، مولانا، سعدی، فروغ، شاملو، سپهری، وزن عروضی یا واژگان تصویری...'
+                      : 'جستجو در ترانه‌ها، نام ترانه‌سرا (فروغ، جنتی‌عطایی، سرفراز، بمانی...)، خواننده، وزن یا متن...'
+                  }
+                  value={songbookSearch}
+                  onChange={(e) => setSongbookSearch(e.target.value)}
+                  className="w-full h-10 pr-9 pl-9 rounded-xl bg-[#141724] border border-white/10 text-xs text-[#F4EFE6] placeholder-[#696357] focus:outline-none focus:border-[#D4AF37]/60"
+                />
+                <Search className="w-4 h-4 text-[#8E8779] absolute right-3 top-3 pointer-events-none" />
+                {songbookSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setSongbookSearch('')}
+                    className="absolute left-3 top-3 text-[#8E8779] hover:text-[#F4EFE6] cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {treasuryTab === 'literary' ? (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs scrollbar-none">
+                  {[
+                    { id: 'all', label: 'همه آثار ادبی', count: LITERARY_WORKS.length },
+                    {
+                      id: 'shahnameh',
+                      label: 'شاهنامه فردوسی',
+                      count: LITERARY_WORKS.filter((w) => w.era === 'shahnameh').length,
+                    },
+                    {
+                      id: 'classical',
+                      label: 'ادب کهن (حافظ، مولانا، سعدی، خیام، نظامی، عطار)',
+                      count: LITERARY_WORKS.filter((w) => w.era === 'classical').length,
+                    },
+                    {
+                      id: 'modern',
+                      label: 'شعر نو و معاصر (فروغ، شاملو، سپهری، نیما، سایه، مشیری)',
+                      count: LITERARY_WORKS.filter((w) => w.era === 'modern').length,
+                    },
+                  ].map((cat) => {
+                    const isCurrent = literaryEraFilter === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setLiteraryEraFilter(cat.id as any)}
+                        className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                          isCurrent
+                            ? 'bg-[#D4AF37] text-[#090A0F] shadow-sm'
+                            : 'bg-[#151827] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                        }`}
+                      >
+                        <span>{cat.label}</span>
+                        <span
+                          className={`text-[10px] px-1.5 rounded-full font-mono ${
+                            isCurrent ? 'bg-black/20 text-[#090A0F]' : 'bg-white/5 text-[#8E8779]'
+                          }`}
+                        >
+                          {cat.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs scrollbar-none">
+                  {[
+                    { id: 'all', label: 'همه ترانه‌ها', count: PERSIAN_SONGBOOK.length },
+                    {
+                      id: 'farrokhzad',
+                      label: 'مکتب فرخزاد (فروغ و فریدون)',
+                      count: PERSIAN_SONGBOOK.filter((s) => s.era === 'farrokhzad').length,
+                    },
+                    {
+                      id: 'golden',
+                      label: 'عصر طلایی (جنتی‌عطایی، سرفراز، شهیار، زویا، هما)',
+                      count: PERSIAN_SONGBOOK.filter((s) => s.era === 'golden').length,
+                    },
+                    {
+                      id: 'classic',
+                      label: 'تصنیف و کهن (رهی، سیمین، بیژن ترقی)',
+                      count: PERSIAN_SONGBOOK.filter((s) => s.era === 'classic').length,
+                    },
+                    {
+                      id: 'contemporary',
+                      label: 'معاصر (یداللهی، بمانی، برزویی، گلرویی)',
+                      count: PERSIAN_SONGBOOK.filter((s) => s.era === 'contemporary').length,
+                    },
+                    {
+                      id: 'rap_protest',
+                      label: 'هیپ‌هاپ داستانی و اجتماعی (یاس)',
+                      count: PERSIAN_SONGBOOK.filter((s) => s.era === 'rap_protest').length,
+                    },
+                  ].map((cat) => {
+                    const isCurrent = songbookCategory === cat.id;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setSongbookCategory(cat.id)}
+                        className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                          isCurrent
+                            ? 'bg-[#D4AF37] text-[#090A0F] shadow-sm'
+                            : 'bg-[#151827] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                        }`}
+                      >
+                        <span>{cat.label}</span>
+                        <span
+                          className={`text-[10px] px-1.5 rounded-full font-mono ${
+                            isCurrent ? 'bg-black/20 text-[#090A0F]' : 'bg-white/5 text-[#8E8779]'
+                          }`}
+                        >
+                          {cat.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* Cards Grid */}
             <div className="flex-1 overflow-y-auto pr-1">
-              {(() => {
-                const filtered = PERSIAN_SONGBOOK.filter((entry) => {
-                  const matchesCategory =
-                    songbookCategory === 'all' || entry.era === songbookCategory;
+              {treasuryTab === 'literary' ? (
+                (() => {
                   const query = songbookSearch.trim().toLowerCase();
-                  const matchesSearch =
-                    !query ||
-                    entry.title.toLowerCase().includes(query) ||
-                    entry.lyricist.toLowerCase().includes(query) ||
-                    entry.singer.toLowerCase().includes(query) ||
-                    (entry.composer && entry.composer.toLowerCase().includes(query)) ||
-                    (entry.poeticMeter && entry.poeticMeter.toLowerCase().includes(query)) ||
-                    entry.storyNote.toLowerCase().includes(query) ||
-                    entry.lyrics.toLowerCase().includes(query);
-                  return matchesCategory && matchesSearch;
-                });
+                  const filteredWorks = LITERARY_WORKS.filter((work) => {
+                    const matchesEra = literaryEraFilter === 'all' || work.era === literaryEraFilter;
+                    const matchesQuery =
+                      !query ||
+                      work.bookTitle.toLowerCase().includes(query) ||
+                      work.author.toLowerCase().includes(query) ||
+                      work.poeticMeter.toLowerCase().includes(query) ||
+                      work.songwritingGuide.toLowerCase().includes(query) ||
+                      work.themes.some((t) => t.toLowerCase().includes(query)) ||
+                      work.imageryBank.some((i) => i.toLowerCase().includes(query)) ||
+                      work.authenticLines.some((l) => l.toLowerCase().includes(query));
+                    return matchesEra && matchesQuery;
+                  });
 
-                if (filtered.length === 0) {
-                  return (
-                    <div className="py-12 text-center space-y-2">
-                      <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto text-[#8E8779]">
-                        <BookOpen className="w-6 h-6" />
+                  if (filteredWorks.length === 0) {
+                    return (
+                      <div className="py-12 text-center space-y-2">
+                        <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto text-[#8E8779]">
+                          <Feather className="w-6 h-6" />
+                        </div>
+                        <p className="text-sm font-semibold text-[#F4EFE6]">
+                          اثری با این کلیدواژه یافت نشد
+                        </p>
+                        <p className="text-xs text-[#8E8779]">
+                          عبارت جستجو یا فیلتر دوره ادبی را تغییر دهید.
+                        </p>
                       </div>
-                      <p className="text-sm font-semibold text-[#F4EFE6]">
-                        ترانه‌ای با این مشخصات یافت نشد
-                      </p>
-                      <p className="text-xs text-[#8E8779]">
-                        می‌توانید کلمه جستجو یا فیلتر دسته‌بندی را تغییر دهید.
-                      </p>
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                return (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {filtered.map((entry) => {
-                      const isCopied = !!copiedMap[`sb-${entry.id}`];
-                      return (
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {filteredWorks.map((work) => (
                         <div
-                          key={entry.id}
+                          key={work.id}
                           className="group rounded-2xl bg-[#131624] border border-white/10 hover:border-[#D4AF37]/50 p-4 transition-all flex flex-col justify-between shadow-md"
                         >
                           <div className="space-y-2.5">
-                            {/* Card Top Badges */}
                             <div className="flex items-center justify-between gap-1 flex-wrap">
                               <span className="text-[10px] bg-amber-500/10 border border-amber-500/25 text-[#D4AF37] px-2 py-0.5 rounded-lg font-semibold">
-                                {entry.eraLabel}
+                                {work.eraLabel}
                               </span>
-                              {entry.year && (
-                                <span className="text-[10px] text-[#696357] font-mono">
-                                  {entry.year}
-                                </span>
-                              )}
                             </div>
 
-                            {/* Title & Lyricist */}
                             <div>
                               <h4 className="text-sm font-bold text-[#F4EFE6] group-hover:text-[#D4AF37] transition-colors">
-                                «{entry.title}»
+                                {work.bookTitle}
                               </h4>
                               <p className="text-xs text-[#D4AF37] font-semibold flex items-center gap-1.5 mt-1">
-                                <User className="w-3.5 h-3.5 text-[#D4AF37]" />
-                                <span>ترانه‌سرا: {entry.lyricist}</span>
-                              </p>
-                              <p className="text-[11px] text-[#8E8779] mt-0.5">
-                                با صدای {entry.singer}
-                                {entry.composer ? ` · آهنگساز: ${entry.composer}` : ''}
+                                <Feather className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                <span>شاعر / سراینده: {work.author}</span>
                               </p>
                             </div>
 
-                            {/* Poetic Meter Badge */}
-                            {entry.poeticMeter && (
-                              <div className="p-1.5 rounded-lg bg-[#0C0E17] border border-white/5 text-[11px] text-cyan-300">
-                                ⚖️ <span className="text-[#8E8779]">وزن:</span> {entry.poeticMeter}
-                              </div>
-                            )}
+                            <div className="p-1.5 rounded-lg bg-[#0C0E17] border border-white/5 text-[11px] text-cyan-300">
+                              <span className="text-[#8E8779]">وزن و عروض: </span>
+                              {work.poeticMeter}
+                            </div>
 
-                            {/* Lyrics Preview Snippet */}
+                            {/* Imagery chips */}
+                            <div className="flex flex-wrap gap-1">
+                              {work.imageryBank.slice(0, 3).map((img, i) => (
+                                <span
+                                  key={i}
+                                  className="text-[10px] px-2 py-0.5 rounded-md bg-[#1A1E2F] text-[#C5BFB5] border border-white/5"
+                                >
+                                  {img}
+                                </span>
+                              ))}
+                            </div>
+
+                            {/* Authentic Couplets Snippet */}
                             <div
-                              onClick={() => setActiveSongbookEntry(entry)}
-                              className="p-2.5 rounded-xl bg-[#090B12] border border-white/5 font-poetic text-xs text-[#C5BFB5] leading-relaxed line-clamp-3 hover:border-white/15 transition-colors cursor-pointer"
-                              title="برای خواندن متن کامل و داستان ترانه کلیک کنید"
+                              onClick={() => setActiveLiteraryWork(work)}
+                              className="p-2.5 rounded-xl bg-[#090B12] border border-white/5 font-poetic text-xs text-[#E2DDD3] leading-relaxed line-clamp-3 hover:border-white/15 transition-colors cursor-pointer"
+                              title="برای خواندن ابیات و راهنمای ترانه‌سرایی کلیک کنید"
                             >
-                              {entry.lyrics.split('\n').slice(0, 4).join('\n')}
+                              {work.authenticLines.slice(0, 2).join('\n')}
                             </div>
                           </div>
 
-                          {/* Card Bottom Actions */}
                           <div className="pt-3 mt-3 border-t border-white/5 flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => setActiveSongbookEntry(entry)}
+                              onClick={() => setActiveLiteraryWork(work)}
                               className="flex-1 py-1.5 px-2 rounded-lg bg-[#191D2E] hover:bg-[#232840] border border-white/10 text-[11px] font-semibold text-[#F4EFE6] flex items-center justify-center gap-1 cursor-pointer transition-colors"
-                              title="مشاهده متن کامل و تحلیل ادبی"
                             >
                               <Eye className="w-3.5 h-3.5 text-[#D4AF37]" />
-                              <span>متن و تحلیل</span>
+                              <span>ابیات و الگو</span>
                             </button>
 
                             <button
                               type="button"
-                              onClick={() => handleApplySongbookInspiration(entry)}
+                              onClick={() => handleApplyLiteraryInspiration(work)}
                               className="py-1.5 px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C354] text-[#090A0F] font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors shrink-0 shadow-sm"
-                              title="الهام‌گیری و تنظیم استودیو در این سبک"
+                              title="سرایش ترانه با الگوگیری از این اثر"
                             >
                               <Sparkles className="w-3.5 h-3.5" />
-                              <span className="hidden xs:inline">الهام در استودیو</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => copyToClipboard(entry.lyrics, `sb-${entry.id}`)}
-                              className="p-1.5 rounded-lg bg-[#191D2E] hover:bg-[#232840] border border-white/10 text-[#8E8779] hover:text-[#F4EFE6] cursor-pointer transition-colors"
-                              title="کپی متن ترانه"
-                            >
-                              {isCopied ? (
-                                <Check className="w-3.5 h-3.5 text-emerald-400" />
-                              ) : (
-                                <Copy className="w-3.5 h-3.5" />
-                              )}
+                              <span>سرایش در این سبک</span>
                             </button>
                           </div>
                         </div>
-                      );
-                    })}
-                  </div>
-                );
-              })()}
+                      ))}
+                    </div>
+                  );
+                })()
+              ) : (
+                (() => {
+                  const filtered = PERSIAN_SONGBOOK.filter((entry) => {
+                    const matchesCategory =
+                      songbookCategory === 'all' || entry.era === songbookCategory;
+                    const query = songbookSearch.trim().toLowerCase();
+                    const matchesSearch =
+                      !query ||
+                      entry.title.toLowerCase().includes(query) ||
+                      entry.lyricist.toLowerCase().includes(query) ||
+                      entry.singer.toLowerCase().includes(query) ||
+                      (entry.composer && entry.composer.toLowerCase().includes(query)) ||
+                      (entry.poeticMeter && entry.poeticMeter.toLowerCase().includes(query)) ||
+                      entry.storyNote.toLowerCase().includes(query) ||
+                      entry.lyrics.toLowerCase().includes(query);
+                    return matchesCategory && matchesSearch;
+                  });
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="py-12 text-center space-y-2">
+                        <div className="w-12 h-12 rounded-full bg-white/5 flex items-center justify-center mx-auto text-[#8E8779]">
+                          <BookOpen className="w-6 h-6" />
+                        </div>
+                        <p className="text-sm font-semibold text-[#F4EFE6]">
+                          ترانه‌ای با این مشخصات یافت نشد
+                        </p>
+                        <p className="text-xs text-[#8E8779]">
+                          می‌توانید کلمه جستجو یا فیلتر دسته‌بندی را تغییر دهید.
+                        </p>
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {filtered.map((entry) => {
+                        const isCopied = !!copiedMap[`sb-${entry.id}`];
+                        return (
+                          <div
+                            key={entry.id}
+                            className="group rounded-2xl bg-[#131624] border border-white/10 hover:border-[#D4AF37]/50 p-4 transition-all flex flex-col justify-between shadow-md"
+                          >
+                            <div className="space-y-2.5">
+                              <div className="flex items-center justify-between gap-1 flex-wrap">
+                                <span className="text-[10px] bg-amber-500/10 border border-amber-500/25 text-[#D4AF37] px-2 py-0.5 rounded-lg font-semibold">
+                                  {entry.eraLabel}
+                                </span>
+                                {entry.year && (
+                                  <span className="text-[10px] text-[#696357] font-mono">
+                                    {entry.year}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div>
+                                <h4 className="text-sm font-bold text-[#F4EFE6] group-hover:text-[#D4AF37] transition-colors">
+                                  «{entry.title}»
+                                </h4>
+                                <p className="text-xs text-[#D4AF37] font-semibold flex items-center gap-1.5 mt-1">
+                                  <User className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                  <span>ترانه‌سرا: {entry.lyricist}</span>
+                                </p>
+                                <p className="text-[11px] text-[#8E8779] mt-0.5">
+                                  با صدای {entry.singer}
+                                  {entry.composer ? ` · آهنگساز: ${entry.composer}` : ''}
+                                </p>
+                              </div>
+
+                              {entry.poeticMeter && (
+                                <div className="p-1.5 rounded-lg bg-[#0C0E17] border border-white/5 text-[11px] text-cyan-300">
+                                  <span className="text-[#8E8779]">وزن: </span>
+                                  {entry.poeticMeter}
+                                </div>
+                              )}
+
+                              <div
+                                onClick={() => setActiveSongbookEntry(entry)}
+                                className="p-2.5 rounded-xl bg-[#090B12] border border-white/5 font-poetic text-xs text-[#C5BFB5] leading-relaxed line-clamp-3 hover:border-white/15 transition-colors cursor-pointer"
+                                title="برای خواندن متن کامل و داستان ترانه کلیک کنید"
+                              >
+                                {entry.lyrics.split('\n').slice(0, 4).join('\n')}
+                              </div>
+                            </div>
+
+                            <div className="pt-3 mt-3 border-t border-white/5 flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setActiveSongbookEntry(entry)}
+                                className="flex-1 py-1.5 px-2 rounded-lg bg-[#191D2E] hover:bg-[#232840] border border-white/10 text-[11px] font-semibold text-[#F4EFE6] flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                                title="مشاهده متن کامل و تحلیل ادبی"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#D4AF37]" />
+                                <span>متن و تحلیل</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => handleApplySongbookInspiration(entry)}
+                                className="py-1.5 px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C354] text-[#090A0F] font-bold text-[11px] flex items-center gap-1 cursor-pointer transition-colors shrink-0 shadow-sm"
+                                title="الهام‌گیری و تنظیم استودیو در این سبک"
+                              >
+                                <Sparkles className="w-3.5 h-3.5" />
+                                <span className="hidden xs:inline">الهام در استودیو</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(entry.lyrics, `sb-${entry.id}`)}
+                                className="p-1.5 rounded-lg bg-[#191D2E] hover:bg-[#232840] border border-white/10 text-[#8E8779] hover:text-[#F4EFE6] cursor-pointer transition-colors"
+                                title="کپی متن ترانه"
+                              >
+                                {isCopied ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()
+              )}
             </div>
 
             {/* Modal Footer Note */}
             <div className="pt-3 border-t border-white/10 text-[11px] text-[#696357] flex items-center justify-between shrink-0">
-              <span>گنجینه ادبی استودیو ترانه سرای فرخزاد · گزیده ترانه‌سرایی ماندگار ایران</span>
+              <span>گنجینه ادبی استودیو ترانه سرای فرخزاد · قابل استفاده در حالت آنلاین و آفلاین</span>
               <button
                 type="button"
                 onClick={() => setIsSongbookOpen(false)}
                 className="text-xs text-[#D4AF37] hover:underline cursor-pointer"
               >
                 بازگشت به چت و سرایش
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Literary Work Full Reader Modal (مطالعه کامل اثر شاهنامه و شعر فارسی) */}
+      {activeLiteraryWork && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
+          <div
+            className="fixed inset-0 bg-black/90 backdrop-blur-xs"
+            onClick={() => setActiveLiteraryWork(null)}
+          />
+          <div className="relative z-10 w-full max-w-3xl bg-[#0F121C] border border-[#D4AF37]/60 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 max-h-[92vh] flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#D4AF37]/20 border border-[#D4AF37]/40 flex items-center justify-center text-[#D4AF37]">
+                  <Feather className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-[#F4EFE6]">
+                    {activeLiteraryWork.bookTitle}
+                  </h3>
+                  <p className="text-xs text-[#D4AF37] mt-0.5 font-semibold">
+                    {activeLiteraryWork.author} · {activeLiteraryWork.eraLabel}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLiteraryWork(null)}
+                className="p-1.5 rounded-lg text-[#8E8779] hover:text-[#F4EFE6] hover:bg-white/5 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto space-y-4 pr-1">
+              <div className="p-3.5 rounded-xl bg-[#151827] border border-[#D4AF37]/30 text-xs space-y-1.5">
+                <div className="flex items-center gap-1.5 text-[#D4AF37] font-bold">
+                  <Sparkles className="w-4 h-4 shrink-0" />
+                  <span>راهنمای الگوبرداری در ترانه‌سرایی:</span>
+                </div>
+                <p className="text-[#C5BFB5] leading-relaxed">
+                  {activeLiteraryWork.songwritingGuide}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                <div className="p-2.5 rounded-xl bg-[#141724] border border-white/10 space-y-0.5">
+                  <span className="text-[10px] text-[#8E8779] block">وزن و عروض:</span>
+                  <span className="font-semibold text-cyan-300">{activeLiteraryWork.poeticMeter}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#141724] border border-white/10 space-y-0.5">
+                  <span className="text-[10px] text-[#8E8779] block">الگوی ریتم و حس:</span>
+                  <span className="font-semibold text-emerald-300">{activeLiteraryWork.rhythmPattern}</span>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-bold text-[#D4AF37] block">واژگان و تصاویر کلیدی اثر:</span>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeLiteraryWork.imageryBank.map((img, idx) => (
+                    <span
+                      key={idx}
+                      className="px-2.5 py-1 rounded-lg bg-[#161928] border border-white/10 text-xs text-[#F4EFE6]"
+                    >
+                      {img}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="text-xs font-bold text-[#D4AF37] block">ابیات و سطرهای برگزیده:</span>
+                <div className="p-4 sm:p-5 rounded-2xl bg-[#090B10] border border-white/10 font-poetic text-sm text-[#F4EFE6] leading-loose whitespace-pre-line shadow-inner select-text space-y-2">
+                  {activeLiteraryWork.authenticLines.map((line, i) => (
+                    <div key={i} className="border-b border-white/5 pb-1.5 last:border-b-0 last:pb-0">
+                      {line}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-2 flex-wrap shrink-0">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleApplyLiteraryInspiration(activeLiteraryWork)}
+                  className="px-4 py-2 rounded-xl bg-[#D4AF37] hover:bg-[#E5C354] text-[#090A0F] font-bold text-xs flex items-center gap-1.5 cursor-pointer shadow-md transition-colors"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>سرایش ترانه با الگو از این اثر</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    copyToClipboard(
+                      activeLiteraryWork.authenticLines.join('\n'),
+                      `lit-${activeLiteraryWork.id}`
+                    )
+                  }
+                  className="px-3 py-2 rounded-xl bg-[#161928] hover:bg-[#20253B] border border-white/10 text-xs font-medium text-[#F4EFE6] flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  {copiedMap[`lit-${activeLiteraryWork.id}`] ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>کپی شد</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>کپی ابیات</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLiteraryWork(null)}
+                className="px-3.5 py-2 rounded-xl bg-[#161824] hover:bg-[#202336] text-[#A69F91] text-xs font-medium cursor-pointer transition-colors"
+              >
+                بستن
               </button>
             </div>
           </div>
@@ -2701,17 +3105,17 @@ ${entry.lyrics}
               <span className="sm:hidden">استودیو فرخزاد</span>
             </div>
 
-            {/* Persian Songbook Header Button */}
+            {/* Persian Literary Treasury & Songbook Header Button */}
             <button
               type="button"
               onClick={() => setIsSongbookOpen(true)}
               className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-amber-500/15 via-[#D4AF37]/20 to-amber-500/15 hover:from-amber-500/25 hover:to-[#D4AF37]/30 text-[#D4AF37] border border-[#D4AF37]/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm"
-              title="کتاب ترانه: گزیده ترانه‌های ماندگار ترانه‌سراهای بزرگ ایران از قدیم تا جدید"
+              title="گنجینه شاهنامه، شعر فارسی و کتاب ترانه (قابل دسترسی در حالت آنلاین و آفلاین)"
             >
-              <BookOpen className="w-4 h-4" />
-              <span className="hidden sm:inline">کتاب ترانه</span>
-              <span className="w-4 h-4 rounded-full bg-[#D4AF37] text-black text-[10px] font-extrabold flex items-center justify-center">
-                {PERSIAN_SONGBOOK.length}
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span className="hidden sm:inline">گنجینه شعر و ترانه</span>
+              <span className="min-w-5 h-5 px-1 rounded-full bg-[#D4AF37] text-black text-[10px] font-extrabold flex items-center justify-center">
+                {LITERARY_WORKS.length + PERSIAN_SONGBOOK.length}
               </span>
             </button>
 
@@ -3283,222 +3687,196 @@ ${entry.lyrics}
               </div>
             </div>
 
-            {/* Extended Options Bar with Genre, Structure, Tempo, Mood, Vocals, Languages */}
+            {/* Compact Horizontal Train-Rail Options Bar (ریل افقی قطاری بدون اشغال صفحه) */}
             {showOptionsBar && (
-              <div className="p-3 rounded-xl bg-[#131622] border border-white/10 space-y-2.5 text-xs">
-                {/* Setting Category Tabs */}
-                <div className="flex items-center gap-1 overflow-x-auto pb-1 border-b border-white/10 scrollbar-none">
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('genre')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'genre'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <Music className="w-3 h-3" />
-                    <span>۱. سبک موسیقی ({activeGenreObj.short})</span>
-                  </button>
+              <div className="px-2.5 py-2 rounded-xl bg-[#131622] border border-white/10 space-y-1.5 text-xs">
+                {/* Row 1: Single-line Category Rail Tabs + Contextual Slim Controls */}
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-white/10">
+                  <div className="flex flex-nowrap items-center gap-1 overflow-x-auto scrollbar-none flex-1">
+                    {[
+                      { id: 'genre', label: `سبک (${activeGenreObj.short})`, icon: Music },
+                      { id: 'structure', label: 'ساختار', icon: Layers },
+                      {
+                        id: 'instruments',
+                        label: selectedInstruments.length > 0 ? `سازها (${selectedInstruments.length})` : 'سازها (خودکار)',
+                        icon: SlidersHorizontal,
+                      },
+                      { id: 'tempo', label: 'تمپو', icon: Gauge },
+                      { id: 'mood', label: 'حس', icon: Heart },
+                      { id: 'vocal', label: 'خواننده', icon: Mic },
+                      { id: 'lang', label: `زبان (${selectedLanguages.length})`, icon: Globe },
+                    ].map((tab) => {
+                      const TabIcon = tab.icon;
+                      const isTabActive = activeOptionTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveOptionTab(tab.id as any);
+                            if (optionsRailRef.current) optionsRailRef.current.scrollLeft = 0;
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer flex items-center gap-1 ${
+                            isTabActive
+                              ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-xs'
+                              : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
+                          }`}
+                        >
+                          <TabIcon className="w-3 h-3 shrink-0" />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
 
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('structure')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'structure'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <Layers className="w-3 h-3" />
-                    <span>۲. ساختار ترانه</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('instruments')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'instruments'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <SlidersHorizontal className="w-3 h-3" />
-                    <span>
-                      ۳. سازبندی و نوع ساز {selectedInstruments.length > 0 ? `(${selectedInstruments.length} ساز)` : '(خودکار)'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('tempo')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'tempo'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <Gauge className="w-3 h-3" />
-                    <span>۴. تمپو و BPM</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('mood')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'mood'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <Heart className="w-3 h-3" />
-                    <span>۵. حس آهنگ</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('vocal')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'vocal'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <Mic className="w-3 h-3" />
-                    <span>۶. خواننده</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveOptionTab('lang')}
-                    className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer flex items-center gap-1 ${
-                      activeOptionTab === 'lang'
-                        ? 'bg-[#D4AF37] text-[#090A0F]'
-                        : 'text-[#A69F91] hover:text-[#F4EFE6] hover:bg-white/5'
-                    }`}
-                  >
-                    <Globe className="w-3 h-3" />
-                    <span>۷. زبان‌ها</span>
-                  </button>
+                  {/* Quick inline sub-controls for Instruments or Close */}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {activeOptionTab === 'instruments' && (
+                      <div className="hidden sm:flex items-center gap-1">
+                        {[
+                          { id: 'all', label: 'همه' },
+                          { id: 'iranian', label: 'ایرانی' },
+                          { id: 'percussion', label: 'کوبه‌ای' },
+                          { id: 'western', label: 'غربی' },
+                        ].map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setInstrumentCategoryFilter(cat.id as any)}
+                            className={`px-1.5 py-0.5 rounded text-[10px] whitespace-nowrap cursor-pointer ${
+                              instrumentCategoryFilter === cat.id
+                                ? 'bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40 font-bold'
+                                : 'text-[#8E8779] hover:text-[#F4EFE6] bg-white/5'
+                            }`}
+                          >
+                            {cat.label}
+                          </button>
+                        ))}
+                        {selectedInstruments.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedInstruments([])}
+                            className="px-1.5 py-0.5 rounded text-[10px] bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 whitespace-nowrap cursor-pointer"
+                          >
+                            خودکار
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowOptionsBar(false)}
+                      className="p-1 rounded-md text-[#8E8779] hover:text-[#F4EFE6] hover:bg-white/5 cursor-pointer"
+                      title="بستن نوار ریل گزینه‌ها"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Tab 1: Genres */}
-                {activeOptionTab === 'genre' && (
-                  <div className="space-y-1.5 animate-in fade-in duration-150">
-                    <span className="text-[#8E8779] text-[11px] block">
-                      سبک مورد نظر خود را انتخاب نمایید (متن ترانه، وزن، قافیه، سازبندی و پرامپت سونو دقیقاً بر پایه این سبک تنظیم خواهد شد):
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {GENRE_OPTIONS.map((g) => {
+                {/* Mobile inline instrument filter strip (single compact row, zero height bloat) */}
+                {activeOptionTab === 'instruments' && (
+                  <div className="flex sm:hidden items-center gap-1 overflow-x-auto scrollbar-none pb-0.5">
+                    {[
+                      { id: 'all', label: 'همه (۳۰)' },
+                      { id: 'iranian', label: 'ایرانی (۱۰)' },
+                      { id: 'percussion', label: 'کوبه‌ای (۶)' },
+                      { id: 'western', label: 'غربی (۱۴)' },
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setInstrumentCategoryFilter(cat.id as any)}
+                        className={`px-2 py-0.5 rounded text-[10px] whitespace-nowrap shrink-0 cursor-pointer ${
+                          instrumentCategoryFilter === cat.id
+                            ? 'bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/40 font-bold'
+                            : 'text-[#8E8779] bg-[#191D2C]'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                    {selectedInstruments.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedInstruments([])}
+                        className="px-2 py-0.5 rounded text-[10px] bg-rose-500/15 text-rose-300 whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        پاک کردن ({selectedInstruments.length})
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Row 2: Single-Track Train Rail Container with Arrow Navigation, Drag & Wheel Scroll */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => scrollOptionsRail('prev')}
+                    className="w-8 h-10 rounded-lg bg-[#191D2D] hover:bg-[#23283D] border border-white/10 hover:border-[#D4AF37]/50 text-[#D4AF37] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    title="حرکت ریل به راست"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+
+                  <div
+                    ref={optionsRailRef}
+                    onWheel={handleRailWheel}
+                    onMouseDown={handleRailMouseDown}
+                    onMouseMove={handleRailMouseMove}
+                    onMouseUp={handleRailMouseUpOrLeave}
+                    onMouseLeave={handleRailMouseUpOrLeave}
+                    className="flex-1 flex flex-nowrap items-center gap-2 overflow-x-auto scroll-smooth scrollbar-none touch-pan-x select-none py-0.5"
+                  >
+                    {activeOptionTab === 'genre' &&
+                      GENRE_OPTIONS.map((g) => {
                         const isSelected = selectedGenre === g.label;
                         const IconComp = g.icon;
                         return (
                           <button
                             key={g.id}
                             type="button"
-                            onClick={() => setSelectedGenre(g.label)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                            onClick={() => {
+                              if (!railDragRef.current.moved) setSelectedGenre(g.label);
+                            }}
+                            className={`h-10 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-1.5 border ${
                               isSelected
-                                ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-sm'
-                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                                ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
                             }`}
+                            title={g.desc}
                           >
                             <IconComp className="w-3.5 h-3.5 shrink-0" />
                             <span>{g.short}</span>
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-                )}
 
-                {/* Tab 2: Structure */}
-                {activeOptionTab === 'structure' && (
-                  <div className="space-y-1.5 animate-in fade-in duration-150">
-                    <span className="text-[#8E8779] text-[11px] block">
-                      ساختار و فرم اثر را تعیین کنید:
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {SONG_TYPE_OPTIONS.map((st) => {
+                    {activeOptionTab === 'structure' &&
+                      SONG_TYPE_OPTIONS.map((st) => {
                         const isSelected = selectedSongType === st.label;
                         return (
                           <button
                             key={st.id}
                             type="button"
-                            onClick={() => setSelectedSongType(st.label)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                            onClick={() => {
+                              if (!railDragRef.current.moved) setSelectedSongType(st.label);
+                            }}
+                            className={`h-10 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-1.5 border ${
                               isSelected
-                                ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-sm'
-                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                                ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
                             }`}
+                            title={st.label}
                           >
-                            {isSelected && <Check className="w-3 h-3 shrink-0" />}
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                             <span>{st.short}</span>
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-                )}
 
-                {/* Tab 3: Instruments (سازبندی و نوع ساز) */}
-                {activeOptionTab === 'instruments' && (
-                  <div className="space-y-2.5 animate-in fade-in duration-150">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-[#8E8779] text-[11px]">
-                        انتخاب ۳۰ ساز تخصصی (ایرانی، کوبه‌ای، غربی و الکترونیک) برای همنوازی با ترانه و پرامپت دقیق سونو:
-                      </span>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedInstruments([])}
-                          className={`text-[11px] px-2 py-0.5 rounded cursor-pointer transition-colors ${
-                            selectedInstruments.length === 0
-                              ? 'bg-[#D4AF37] text-[#090A0F] font-bold'
-                              : 'bg-white/5 text-[#A69F91] hover:text-[#F4EFE6]'
-                          }`}
-                        >
-                          ترکیب خودکار با سبک (Auto)
-                        </button>
-                        {selectedInstruments.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedInstruments([])}
-                            className="text-[11px] px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 hover:bg-rose-500/25 cursor-pointer transition-colors"
-                          >
-                            پاک کردن همه ({selectedInstruments.length})
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Filter categories */}
-                    <div className="flex items-center gap-1.5 text-[11px]">
-                      <span className="text-[#696357]">دسته‌بندی:</span>
-                      {[
-                        { id: 'all', label: 'همه سازها (۳۰)' },
-                        { id: 'iranian', label: 'اصیل ایرانی (۱۰)' },
-                        { id: 'percussion', label: 'کوبه‌ای و ضربی (۶)' },
-                        { id: 'western', label: 'غربی و الکترونیک (۱۴)' },
-                      ].map((cat) => (
-                        <button
-                          key={cat.id}
-                          type="button"
-                          onClick={() => setInstrumentCategoryFilter(cat.id as any)}
-                          className={`px-2 py-0.5 rounded-md text-[11px] cursor-pointer transition-colors ${
-                            instrumentCategoryFilter === cat.id
-                              ? 'bg-[#D4AF37]/20 text-[#D4AF37] font-bold border border-[#D4AF37]/50'
-                              : 'text-[#8E8779] hover:text-[#F4EFE6] bg-[#161926]'
-                          }`}
-                        >
-                          {cat.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Instrument chips grid */}
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5 max-h-48 overflow-y-auto p-1 rounded-lg bg-[#0E1017] border border-white/5">
-                      {INSTRUMENT_OPTIONS.filter((inst) =>
+                    {activeOptionTab === 'instruments' &&
+                      INSTRUMENT_OPTIONS.filter((inst) =>
                         instrumentCategoryFilter === 'all' ? true : inst.category === instrumentCategoryFilter
                       ).map((inst) => {
                         const isSelected = selectedInstruments.includes(inst.name);
@@ -3507,186 +3885,165 @@ ${entry.lyrics}
                             key={inst.id}
                             type="button"
                             onClick={() => {
+                              if (railDragRef.current.moved) return;
                               setSelectedInstruments((prev) =>
                                 prev.includes(inst.name)
                                   ? prev.filter((n) => n !== inst.name)
                                   : [...prev, inst.name]
                               );
                             }}
-                            className={`p-2 rounded-lg text-right transition-all cursor-pointer flex flex-col justify-between border ${
+                            className={`h-10 px-3 rounded-xl text-xs whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-2 border ${
                               isSelected
-                                ? 'bg-gradient-to-r from-amber-500/20 to-[#D4AF37]/25 text-[#F4EFE6] border-[#D4AF37]/60 shadow-xs'
-                                : 'bg-[#151824] text-[#A69F91] hover:text-[#F4EFE6] hover:bg-[#1A1E2D] border-white/5'
+                                ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
                             }`}
+                            title={`${inst.name} (${inst.englishTag})${inst.desc ? ` — ${inst.desc}` : ''}`}
                           >
-                            <div className="flex items-center justify-between gap-1 w-full">
-                              <span className="font-bold text-xs truncate">{inst.name}</span>
-                              <div
-                                className={`w-4 h-4 rounded flex items-center justify-center shrink-0 text-[10px] ${
-                                  isSelected
-                                    ? 'bg-[#D4AF37] text-black font-extrabold'
-                                    : 'border border-white/20'
-                                }`}
-                              >
-                                {isSelected ? '✓' : ''}
-                              </div>
-                            </div>
-                            <span className="text-[10px] text-[#7A756B] truncate mt-0.5 block" dir="ltr">
-                              {inst.englishTag}
+                            <span
+                              className={`w-4 h-4 rounded flex items-center justify-center shrink-0 text-[10px] ${
+                                isSelected
+                                  ? 'bg-[#090A0F]/20 text-[#090A0F] font-extrabold'
+                                  : 'border border-white/20 text-transparent'
+                              }`}
+                            >
+                              ✓
                             </span>
+                            <span>{inst.name}</span>
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-                )}
 
-                {/* Tab 4: Tempo */}
-                {activeOptionTab === 'tempo' && (
-                  <div className="space-y-1.5 animate-in fade-in duration-150">
-                    <span className="text-[#8E8779] text-[11px] block">
-                      تمپو، سرعت و ضرب‌آهنگ (BPM):
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {TEMPO_OPTIONS.map((t) => {
+                    {activeOptionTab === 'tempo' &&
+                      TEMPO_OPTIONS.map((t) => {
                         const isSelected = selectedTempo === t.label;
                         return (
                           <button
                             key={t.id}
                             type="button"
-                            onClick={() => setSelectedTempo(t.label)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                            onClick={() => {
+                              if (!railDragRef.current.moved) setSelectedTempo(t.label);
+                            }}
+                            className={`h-10 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-1.5 border ${
                               isSelected
-                                ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-sm'
-                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                                ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
                             }`}
                           >
-                            {isSelected && <Check className="w-3 h-3 shrink-0" />}
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                             <span>{t.short}</span>
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-                )}
 
-                {/* Tab 5: Mood */}
-                {activeOptionTab === 'mood' && (
-                  <div className="space-y-1.5 animate-in fade-in duration-150">
-                    <span className="text-[#8E8779] text-[11px] block">
-                      حس و حال عاطفی آهنگ (Mood):
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {MOOD_OPTIONS.map((m) => {
+                    {activeOptionTab === 'mood' &&
+                      MOOD_OPTIONS.map((m) => {
                         const isSelected = selectedMood === m.label;
                         return (
                           <button
                             key={m.id}
                             type="button"
-                            onClick={() => setSelectedMood(m.label)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                            onClick={() => {
+                              if (!railDragRef.current.moved) setSelectedMood(m.label);
+                            }}
+                            className={`h-10 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-1.5 border ${
                               isSelected
-                                ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-sm'
-                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                                ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
                             }`}
                           >
-                            {isSelected && <Check className="w-3 h-3 shrink-0" />}
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                             <span>{m.short}</span>
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-                )}
 
-                {/* Tab 6: Vocals */}
-                {activeOptionTab === 'vocal' && (
-                  <div className="space-y-1.5 animate-in fade-in duration-150">
-                    <span className="text-[#8E8779] text-[11px] block">
-                      خواننده و وکال اصلی ترانه:
-                    </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {VOCAL_OPTIONS.map((v) => {
+                    {activeOptionTab === 'vocal' &&
+                      VOCAL_OPTIONS.map((v) => {
                         const isSelected = selectedVocal === v.label;
                         return (
                           <button
                             key={v.id}
                             type="button"
-                            onClick={() => setSelectedVocal(v.label)}
-                            className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1.5 ${
+                            onClick={() => {
+                              if (!railDragRef.current.moved) setSelectedVocal(v.label);
+                            }}
+                            className={`h-10 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-1.5 border ${
                               isSelected
-                                ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-sm'
-                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
+                                ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
                             }`}
                           >
-                            {isSelected && <Check className="w-3 h-3 shrink-0" />}
+                            {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
                             <span>{v.short}</span>
                           </button>
                         );
                       })}
-                    </div>
-                  </div>
-                )}
 
-                {/* Tab 7: Languages */}
-                {activeOptionTab === 'lang' && (
-                  <div className="space-y-2 animate-in fade-in duration-150">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[#8E8779] text-[11px]">
-                        انتخاب زبان‌ها و گویش‌ها (امکان انتخاب هم‌زمان چند زبان برای ساخت آهنگ‌های چندزبانه):
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setShowAddCustomLang(!showAddCustomLang)}
-                        className="text-[11px] text-[#D4AF37] hover:underline flex items-center gap-1 cursor-pointer"
-                      >
-                        <PlusCircle className="w-3 h-3" />
-                        <span>افزودن گویش</span>
-                      </button>
-                    </div>
+                    {activeOptionTab === 'lang' && (
+                      <>
+                        {availableLanguages.map((lang) => {
+                          const isSelected = selectedLanguages.includes(lang);
+                          return (
+                            <button
+                              key={lang}
+                              type="button"
+                              onClick={() => {
+                                if (!railDragRef.current.moved) handleToggleLanguage(lang);
+                              }}
+                              className={`h-10 px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer flex items-center gap-1.5 border ${
+                                isSelected
+                                  ? 'bg-[#D4AF37] text-[#090A0F] border-[#D4AF37] font-bold shadow-sm'
+                                  : 'bg-[#1A1D2C] text-[#A69F91] hover:text-[#F4EFE6] border-white/10 hover:border-white/25'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                              <span>{lang}</span>
+                            </button>
+                          );
+                        })}
 
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {availableLanguages.map((lang) => {
-                        const isSelected = selectedLanguages.includes(lang);
-                        return (
-                          <button
-                            key={lang}
-                            type="button"
-                            onClick={() => handleToggleLanguage(lang)}
-                            className={`px-2.5 py-1 rounded-lg text-xs font-medium transition-all cursor-pointer flex items-center gap-1 ${
-                              isSelected
-                                ? 'bg-[#D4AF37] text-[#090A0F] font-bold shadow-sm'
-                                : 'bg-[#1C2030] text-[#A69F91] hover:text-[#F4EFE6] border border-white/5'
-                            }`}
-                          >
-                            {isSelected && <Check className="w-3 h-3 shrink-0" />}
-                            <span>{lang}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {showAddCustomLang && (
-                      <form
-                        onSubmit={handleAddCustomLanguage}
-                        className="mt-2 flex items-center gap-1.5 max-w-sm"
-                      >
-                        <input
-                          type="text"
-                          value={customLangInput}
-                          onChange={(e) => setCustomLangInput(e.target.value)}
-                          placeholder="نام گویش (مثلاً: تالشی، عربی، آلمانی)..."
-                          className="flex-1 h-8 px-2.5 rounded-lg bg-[#0E1017] border border-white/15 text-xs text-[#F4EFE6] placeholder-[#696357] focus:outline-none focus:border-[#D4AF37]"
-                        />
                         <button
-                          type="submit"
-                          className="h-8 px-3 rounded-lg bg-[#D4AF37] text-[#090A0F] font-bold text-xs hover:bg-[#E5C354] transition-colors cursor-pointer"
+                          type="button"
+                          onClick={() => setShowAddCustomLang(!showAddCustomLang)}
+                          className="h-10 px-3 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 bg-[#191D2D] text-[#D4AF37] border border-[#D4AF37]/40 hover:bg-[#D4AF37]/15 flex items-center gap-1 cursor-pointer transition-colors"
                         >
-                          افزودن
+                          <PlusCircle className="w-3.5 h-3.5 shrink-0" />
+                          <span>افزودن گویش</span>
                         </button>
-                      </form>
+                      </>
                     )}
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={() => scrollOptionsRail('next')}
+                    className="w-8 h-10 rounded-lg bg-[#191D2D] hover:bg-[#23283D] border border-white/10 hover:border-[#D4AF37]/50 text-[#D4AF37] flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                    title="حرکت ریل به چپ"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Inline compact add custom language input when toggled */}
+                {activeOptionTab === 'lang' && showAddCustomLang && (
+                  <form
+                    onSubmit={handleAddCustomLanguage}
+                    className="flex items-center gap-1.5 max-w-sm pt-0.5"
+                  >
+                    <input
+                      type="text"
+                      value={customLangInput}
+                      onChange={(e) => setCustomLangInput(e.target.value)}
+                      placeholder="نام گویش (مثلاً: تالشی، لکی، عربی)..."
+                      className="flex-1 h-8 px-2.5 rounded-lg bg-[#0E1017] border border-white/15 text-xs text-[#F4EFE6] placeholder-[#696357] focus:outline-none focus:border-[#D4AF37]"
+                    />
+                    <button
+                      type="submit"
+                      className="h-8 px-3 rounded-lg bg-[#D4AF37] text-[#090A0F] font-bold text-xs hover:bg-[#E5C354] transition-colors cursor-pointer"
+                    >
+                      افزودن
+                    </button>
+                  </form>
                 )}
               </div>
             )}

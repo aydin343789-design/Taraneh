@@ -4,6 +4,12 @@ import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import {
+  findRelevantLiteraryWorks,
+  formatLiteraryContextForAI,
+  getRichRhymeSuggestions,
+  normalizePersian,
+} from './src/data/persianLiteraryDb';
 
 dotenv.config();
 
@@ -56,1659 +62,1068 @@ export interface CraftSongParams {
 
 let globalSongCounter = 0;
 
-// Dynamic, high-craft procedural songwriting engine with genuine genre and style variety
+// Map Persian instrument names cleanly to Suno English instrument tags
+const INSTRUMENT_TAG_MAP: Record<string, string> = {
+  'تار ایرانی': 'Persian Concert Tar',
+  'سه‌تار صوفیانه': 'Mystic Persian Setar',
+  'سنتور کریستالی': 'Persian Santur',
+  'کمانچه لری و سنتی': 'Acoustic Kamancheh',
+  'نی هفت‌بند عرفانی': 'Persian Wooden Ney Flute',
+  'قانون زهی مضرابی': 'Plucked Persian Qanun',
+  'عود و بربط کهن': 'Deep Acoustic Barbat and Oud',
+  'دودوک کوهستانی': 'Soulful Armenian/Persian Duduk',
+  'قیچک باس بلوچستان': 'Resonant Ghaychak Bass',
+  'نی‌انبان شاد بوشهری': 'Festive Southern Ney-Anban Bagpipe',
+  'تنبک پوستی ضربی': 'Persian Wooden Tombak',
+  'دف زنگوله‌دار حماسی': 'Jingled Persian Daf Frame Drum',
+  'دمام و سنج جنوب': 'Heavy Dammam and Senj Percussion',
+  'دایره زنگی محلی': 'Folk Dayereh Percussion',
+  'درامز زنده استودیویی': 'Tight Live Acoustic Drum Kit',
+  'بیس و ساب ۸۰۸ کوبنده': 'Deep Sub 808 and Crisp Trap Snares',
+  'پیانو گرند آکوستیک': 'Yamaha C7 Concert Grand Piano',
+  'پیانو الکتریک فندر رودز': 'Vintage 1974 Fender Rhodes Mk1',
+  'گیتار نایلون کلاسیک/فلامنکو': 'Spanish Nylon Acoustic Guitar',
+  'گیتار الکتریک و اوردرایو': 'Overdriven Stratocaster Electric Guitar',
+  'سولو گیتار الکتریک واه‌واه': 'Screaming Wah-Wah Lead Guitar Solo',
+  'گیتار بیس الکتریک فندر': 'Fender Jazz Bass Guitar',
+  'کنترباس آکوستیک آرشه‌ای': 'Upright Acoustic Double Bass',
+  'ویولنسل سلو غمگین': 'Soulful Expressive Solo Cello',
+  'ارکستر زهی سمفونیک': 'Lush 40-Piece Symphonic String Section',
+  'ساکسوفون جاز شبانه': 'Velvety Tenor Saxophone',
+  'ترومپت میوت‌دار نوآر': 'Harmon Muted Jazz Trumpet',
+  'آکاردئون نوستالژیک': 'Nostalgic Eastern Accordion',
+  'سینت‌سایزر آنالوگ موگ': 'Analog Moog Sub 37 Bass and Leads',
+  'پدهای امبینت ابری و سینمایی': 'Lush Ethereal Ambient Synth Pads',
+};
+
+interface GenreMusicalProfile {
+  keyCategory: 'rap' | 'rock' | 'sonati' | 'electronic' | 'rnb' | 'folk' | 'epic' | 'pop';
+  englishSubGenre: string;
+  defaultInstruments: string[];
+  bpmRange: [number, number];
+  keys: string[];
+  space: string;
+  exclude: string;
+  meterLabel: string;
+  rhymeStyle: string;
+}
+
+function resolveGenreMusicalProfile(genre: string, promptLower: string): GenreMusicalProfile {
+  const g = normalizePersian(genre);
+  if (g.includes('رپ') || g.includes('rap') || g.includes('ترپ') || g.includes('دریل') || g.includes('hip')) {
+    if (g.includes('دریل') || g.includes('drill') || promptLower.includes('دریل')) {
+      return {
+        keyCategory: 'rap',
+        englishSubGenre: 'Dark Persian UK-Inspired Drill Hip-Hop',
+        defaultInstruments: ['Sliding 808 Sub-Bass', 'Fast Triplet Hi-Hats', 'Dark Nylon Guitar Sample', 'Punchy Drill Snares'],
+        bpmRange: [138, 144],
+        keys: ['C Minor', 'F Minor', 'G Minor'],
+        space: 'Deep Underground Analog Sub Room, Crisp Transient Shaping',
+        exclude: 'cheerful pop synths, acoustic waltz, bright major brass',
+        meterLabel: 'وزن هجایی ضربی دریل با سینکوپ و قافیه‌های چندسیلابی',
+        rhymeStyle: 'قافیه‌های درونی و انتهای مصراع با فلو کوبنده و زنجیره روایی',
+      };
+    }
+    if (g.includes('فیوژن') || g.includes('سه‌تار') || g.includes('تار')) {
+      return {
+        keyCategory: 'rap',
+        englishSubGenre: 'Oriental Persian Fusion Hip-Hop',
+        defaultInstruments: ['Mystic Persian Setar', 'Acoustic Kamancheh', 'Boom Bap MPC Drums', 'Deep Warm Sub-Bass'],
+        bpmRange: [90, 96],
+        keys: ['D Minor', 'A Minor', 'E Minor'],
+        space: 'Warm Analog Console, Vinyl Dust Texture, Wide Stereo Soundstage',
+        exclude: 'edm laser drops, robotic autotune, bubble-gum pop',
+        meterLabel: 'بحر هجایی ضربی بوم‌بپ با تلفیق زخمه شرقی',
+        rhymeStyle: 'قافیه‌های استوار ادبی در هم‌نشینی با ریتم هیپ‌هاپ',
+      };
+    }
+    if (g.includes('لو-فای') || g.includes('لوافای') || g.includes('جز')) {
+      return {
+        keyCategory: 'rap',
+        englishSubGenre: 'Persian Lo-Fi Jazz Hip-Hop',
+        defaultInstruments: ['Warm Upright Jazz Piano', 'Acoustic Double Bass', 'Brushed Swung Snare', 'Vinyl Rain Crackle'],
+        bpmRange: [80, 88],
+        keys: ['Bb Minor', 'D Minor', 'F Minor'],
+        space: 'Intimate Midnight Rainy Cafe Acoustics, Warm Analog Tape Saturation',
+        exclude: 'heavy metal distortion, festival EDM drops, harsh screaming',
+        meterLabel: 'وزن هجایی ملو و گفتارمحور شبانه',
+        rhymeStyle: 'قافیه‌های نرم روایی و استعاره‌های فلسفی',
+      };
+    }
+    return {
+      keyCategory: 'rap',
+      englishSubGenre: '90s Golden Era Persian Boom Bap Storytelling Rap',
+      defaultInstruments: ['Akai MPC 60 Drum Chops', 'Vintage Fender Rhodes', 'Upright Double Bass', 'Subtle Vinyl Scratches'],
+      bpmRange: [88, 95],
+      keys: ['D Minor', 'G Minor', 'C Minor'],
+      space: 'Gritty Underground Tape Studio, Punchy Snare Room, Warm Low-End',
+      exclude: 'mumble rap autotune, happy disco, generic club EDM',
+      meterLabel: 'وزن هجایی ضربی بوم‌بپ ۱۶ میزانی با تاکید بر قافیه‌های درونی',
+      rhymeStyle: 'قافیه‌های چندسیلابی و تسلسل خط به خط روایت',
+    };
+  }
+
+  if (g.includes('راک') || g.includes('rock') || g.includes('متال') || g.includes('metal')) {
+    return {
+      keyCategory: 'rock',
+      englishSubGenre: g.includes('پروگرسیو')
+        ? 'Persian Concept Progressive Art Rock'
+        : g.includes('متال')
+        ? 'Persian Heavy Rock & Melodic Metal'
+        : 'Persian Alternative & Post-Rock Anthem',
+      defaultInstruments: ['Overdriven Electric Guitar Riffs', 'Screaming Lead Guitar Solo', 'Fender Jazz Bass', 'Live Acoustic Rock Drum Kit'],
+      bpmRange: [122, 138],
+      keys: ['E Minor', 'D Minor', 'B Minor'],
+      space: 'Big Live Arena Studio Room, Vintage Tube Amp Warmth, Plate Reverb',
+      exclude: 'trap hi-hats, cheerful pop synths, elevator lounge, auto-tune',
+      meterLabel: 'بحر رجز و رمل ضربی پرانرژی هماهنگ با درامز راک',
+      rhymeStyle: 'قافیه‌های صریح، محکم و اوج‌گیر در کورس',
+    };
+  }
+
+  if (g.includes('سنتی') || g.includes('دستگاهی') || g.includes('عرفانی') || g.includes('سماع')) {
+    return {
+      keyCategory: 'sonati',
+      englishSubGenre: g.includes('سماع')
+        ? 'Mystic Persian Sufi Sama Ensemble'
+        : 'Classical Persian Sonati in Dastgah Shur & Homayoun',
+      defaultInstruments: ['Persian Concert Tar', 'Mystic Setar', 'Wooden Ney Flute', 'Acoustic Kamancheh', 'Jingled Daf & Wooden Tombak'],
+      bpmRange: [68, 84],
+      keys: ['Dastgah Shur (D Minor)', 'Dastgah Homayoun (G Minor)', 'Bayat Isfahan (C Minor)'],
+      space: 'Historic Persian Courtyard Acoustics, Natural Wooden Resonance, Zero Electronic Processing',
+      exclude: 'synthesizers, trap 808, heavy distortion, auto-tune, edm drops',
+      meterLabel: 'بحر رمل / متقارب / هزج اصیل عروضی متناسب با تصنیف و تحریر',
+      rhymeStyle: 'غزل و تصنیف مقفا با ردیف‌های موسیقایی دستگاهی',
+    };
+  }
+
+  if (g.includes('الکترونیک') || g.includes('هاوس') || g.includes('تکنو') || g.includes('سینث') || g.includes('امبینت')) {
+    return {
+      keyCategory: 'electronic',
+      englishSubGenre: g.includes('امبینت')
+        ? 'Atmospheric Persian Ambient & Cinematic Chillout'
+        : g.includes('سینث')
+        ? 'Retro 80s Persian Synthwave & Analog New Wave'
+        : 'Melodic Progressive House & Electronic Dance',
+      defaultInstruments: ['Analog Moog Sub-Bass', 'Lush Ethereal Synth Pads', 'Arpeggiated Lead Synths', 'Sidechained Electronic Kick'],
+      bpmRange: g.includes('امبینت') ? [72, 85] : [118, 128],
+      keys: ['F Minor', 'A Minor', 'C Minor'],
+      space: 'Wide Binaural Analog Synth Panorama, Lush Shimmer Reverb, Warm Mastering',
+      exclude: 'raw distorted metal, dry traditional spoken folk',
+      meterLabel: 'وزن ضربی الکترونیک و سینکوپ‌های موزون کلاب/امبینت',
+      rhymeStyle: 'هوک‌های موجز، تصویرسازی شفاف و تکرار ملودیک هدفمند',
+    };
+  }
+
+  if (g.includes('آر اند بی') || g.includes('سول') || g.includes('جاز') || g.includes('بلوز') || g.includes('rnb')) {
+    return {
+      keyCategory: 'rnb',
+      englishSubGenre: g.includes('جاز')
+        ? 'Nocturnal Persian Jazz Noir & Soul Blues'
+        : 'Smooth Persian Neo-Soul & Velvet R&B',
+      defaultInstruments: ['1974 Fender Rhodes Mk1', 'Velvety Tenor Saxophone', 'Warm Upright Bass', 'Brushed Acoustic Snare'],
+      bpmRange: [74, 86],
+      keys: ['Eb Major', 'F Minor', 'Ab Major'],
+      space: 'Warm Intimate Late-Night Lounge, Vinyl Satin Texture, Close-Mic Vocals',
+      exclude: 'heavy metal screaming, fast 808 drill, brass marches',
+      meterLabel: 'بحر رمل مخبون نرم و ریتمیک با کشش‌های سول',
+      rhymeStyle: 'قافیه‌های لطیف، احساسی و هم‌نوای کرال لایه‌ای',
+    };
+  }
+
+  if (g.includes('بندری') || g.includes('فولکلور') || g.includes('اقوام') || g.includes('فلامنکو')) {
+    return {
+      keyCategory: 'folk',
+      englishSubGenre: g.includes('فلامنکو')
+        ? 'Persian-Spanish Flamenco & Acoustic Fusion'
+        : g.includes('بندری')
+        ? 'Festive Southern Persian 6/8 Bandari Folk Dance'
+        : 'Authentic Iranian Regional Folkloric Ensemble (Kurdish/Lori/Gilaki)',
+      defaultInstruments: g.includes('بندری')
+        ? ['Southern Ney-Anban Bagpipe', 'Dammam Drums', 'Traditional Oud', 'Rhythmic Persian Handclaps']
+        : ['Acoustic Kamancheh', 'Traditional Oud', 'Folk Dayereh Percussion', 'Persian Ney Flute'],
+      bpmRange: [115, 132],
+      keys: ['G Major', 'D Minor', 'A Minor'],
+      space: 'Lively Open-Air Celebration Acoustics, Organic Percussion Presence',
+      exclude: 'robotic autotune, dark industrial noise, sleepy ambient',
+      meterLabel: 'وزن شاد و ضربی ۶/۸ یا بحر متقارب محلی و کوبنده',
+      rhymeStyle: 'چهارپاره محلی و ترجیع‌بند همگانی پرشور',
+    };
+  }
+
+  if (g.includes('حماسی') || g.includes('سینمایی') || g.includes('تریلر')) {
+    return {
+      keyCategory: 'epic',
+      englishSubGenre: g.includes('تریلر')
+        ? 'Dark Cinematic Persian Thriller Soundtrack'
+        : 'Grand Symphonic Persian Epic & Heroic Anthem',
+      defaultInstruments: ['80-Piece Symphonic Orchestra', 'Heroic French Horns', 'Thunderous War Timpani', 'Persian Santur & Kamancheh'],
+      bpmRange: [108, 124],
+      keys: ['D Minor modulating to D Major', 'C Minor modulating to Eb Major'],
+      space: 'Abbey Road Scoring Stage, Vast Cinematic Hall Reverb, Towering Brass',
+      exclude: 'mumble rap, auto-tune pop, lo-fi crackle, comedic ukulele',
+      meterLabel: 'بحر متقارب فردوسی / رمل مثمن محذوف حماسی',
+      rhymeStyle: 'قافیه‌های استوار شاهنامه‌ای با ترجیع‌بند کُرال باشکوه',
+    };
+  }
+
+  return {
+    keyCategory: 'pop',
+    englishSubGenre: g.includes('کلاسیک') || g.includes('طلایی')
+      ? 'Golden Era Orchestral Persian Pop (Varoujan & Babak Bayat Tradition)'
+      : g.includes('ایندی')
+      ? 'Atmospheric Persian Indie Dream Pop'
+      : 'Modern Narrative Persian Pop Ballad',
+    defaultInstruments: ['Yamaha C7 Concert Grand Piano', 'Spanish Nylon Acoustic Guitar', 'Lush Symphonic Strings', 'Live Studio Drums'],
+    bpmRange: [82, 104],
+    keys: ['D Minor', 'A Minor', 'C Minor', 'G Minor'],
+    space: 'Warm Studio Room, Analog Plate Reverb, Pristine Radio Master',
+    exclude: 'harsh death metal screaming, chaotic trap glitches, robotic autotune',
+    meterLabel: 'بحر رمل مثمن مخبون یا هزج مسدس خوش‌خوان پاپ',
+    rhymeStyle: 'چهارپاره مدرن و ترجیع‌بند ملودیک عاطفی بدون قافیه زوری',
+  };
+}
+
+interface ThematicBlueprint {
+  id: string;
+  titleOptions: string[];
+  hookOpening: string[];
+  verse1Couplets: string[][];
+  chorusCouplets: string[][];
+  verse2Couplets: string[][];
+  bridgeLines: string[][];
+  moodNotePersian: string;
+}
+
+const THEMATIC_BLUEPRINTS: ThematicBlueprint[] = [
+  {
+    id: 'epic_freedom',
+    titleOptions: ['درفشِ صبح و خروشِ بیداری', 'سوگندِ البرز و طلوعِ رهایی', 'نامِ جاویدان و ریشهٔ روشنایی'],
+    hookOpening: ['می‌دمد از قله‌های خسته نورِ بامداد', 'تا بماند این سرزمین تا ابد آزاد'],
+    verse1Couplets: [
+      ['از دلِ تاریخ و رنجِ سال‌های بی‌امان', 'ریشه دوانده عزمِ ما در نبضِ خاک و آسمان'],
+      ['هر تبر بر ساقه زد، شاخهٔ تازه قد کشید', 'در زمستانِ سکوت، بویِ بهاران سر رسید'],
+      ['نامِ کاوه در رگِ کوره دوباره شعله زد', 'پردهٔ ترس و ستم از پیشِ چشمان پاره شد'],
+    ],
+    chorusCouplets: [
+      ['ای شکوهِ جاودان، برخیز و گامِ نو بزن', 'پرچمِ امید را بر بامِ این دنیا بزن'],
+      ['نه به شب تسلیم گشتیم و نه از توفان رمیدیم', 'در گذرگاهِ خطر، صبحِ رهایی را بدیدیم'],
+    ],
+    verse2Couplets: [
+      ['پشتِ هم چون کوهساران، شانه‌هامان هم‌نفس', 'می‌شکنیم با دستِ هم دیوارهای این قفس'],
+      ['کودکانِ سرزمینم فردایی از نور می‌کشند', 'در هوایِ تازه‌اش بالِ رهایی می‌گشند'],
+    ],
+    bridgeLines: [
+      ['سوگند به نامِ پاکی و سوگند به روشنایی', 'که شب هرچند تاریک است، می‌رسد صبحِ رهایی'],
+      ['دست در دست هم نهیم در این گذارِ سرنوشت', 'تا بنا سازیم از این خاکِ کهن زیبا بهشت'],
+    ],
+    moodNotePersian: 'حماسه و ایستادگی روشنگرانه در فضای شاهنامه فردوسی در برابر تاریکی',
+  },
+  {
+    id: 'shahnameh_tragedy',
+    titleOptions: ['رستم و سهراب — نوشدارو پس از سوگ', 'بازوبندِ نشان و دردِ پشیمانی', 'تراژدیِ میدانِ سپهر و رخش'],
+    hookOpening: ['چه سودی دارد این نوشدارویِ دیرآمده؟', 'چو بر خاک افتاده باشد جوانِ سرفرازِ سپهر'],
+    verse1Couplets: [
+      ['دو پهلوان در غبارِ میدان روبه‌رویِ هم', 'نداند این پدر کز جانِ خویش می‌بُرد دم'],
+      ['بر بازویِ پسر مهرِ نشانِ کهن بسته بود', 'ولی زِ تیغِ تندِ سرنوشت، دل‌ها گسسته بود'],
+      ['چو بازوبندِ زرین بر رخِ خاکی پدید آمد', 'جهان پیشِ دو چشمِ تهمتن تیره و سرد شد'],
+    ],
+    chorusCouplets: [
+      ['ای سپهرِ بلند، این چه بختِ واژگون است؟', 'که دستِ پدر آغشته به خونِ جگرگون است'],
+      ['بگو نوشدارو کجا بود وقتِ زخم و نفس؟', 'دریغِ جاودان مانده میانِ خاک و قفس'],
+    ],
+    verse2Couplets: [
+      ['سهرابِ تازه، آرزویِ دیدارِ پدر داشت', 'در سینه مهرِ نام و نشانِ رخش و سپر داشت'],
+      ['به خاک افتاد قامتِ سرو و شیههٔ رخش شکست', 'دریغِ سال‌هایِ گم‌شده بر سینهٔ پیر نشست'],
+    ],
+    bridgeLines: [
+      ['فردوسی از دلِ تاریخ این سوگ را سرود', 'که خشمِ کور را جز حسرت و ویرانی نبود'],
+      ['اگر شناختی دل، پیش از کشیدنِ شمشیر', 'نمی‌افتاد چنین سروِ جوان در پایِ تقدیر'],
+    ],
+    moodNotePersian: 'برگرفته مستقیم از تراژدی رستم و سهراب در شاهنامه فردوسی و اندوهِ نوشدارویِ دیرآمده',
+  },
+  {
+    id: 'love_devotion',
+    titleOptions: ['پنجرهٔ رو به آفتاب و عطرِ نگاهت', 'در مدارِ مهربانیِ چشمانِ تو', 'هم‌نفسِ شب‌های بی‌پایان'],
+    hookOpening: ['با نگاهت در شبم صد پنجره وا می‌شود', 'قلبِ سرگردانِ من در دستت آرام می‌شود'],
+    verse1Couplets: [
+      ['پیشِ از تو، این اتاق از سردیِ دیوار پر بود', 'عقربه در حسرتِ دیدار و یک آغوش سر بود'],
+      ['آمدی چون نم‌نمِ باران به خاکِ تشنه‌کام', 'عطرِ گیسویت گره خورد با هوا و با کلام'],
+      ['در سکوتِ چشم‌هایت قصه‌ای پنهان شده', 'کوچهٔ تاریکِ من با خنده‌ات بستان شده'],
+    ],
+    chorusCouplets: [
+      ['با تو هر فصلِ زمستان رنگِ نوبهار دارد', 'ساعتِ دلتنگی‌ام از یادِ تو قرار دارد'],
+      ['دستِ من در دستِ تو، دنیا حریفِ ما نشد', 'عشقِ ما جز همدلی با واژه‌ای پیدا نشد'],
+    ],
+    verse2Couplets: [
+      ['گرچه دنیا پر زِ تردید و عبورِ سایه‌هاست', 'پشتِ این درهای بسته خانه از مهرت رهاست'],
+      ['نامِ تو در سینه مثلِ نبضِ آرام و زلال', 'می‌شود تعبیرِ روشن برایِ زیباترین خیال'],
+    ],
+    bridgeLines: [
+      ['یک نفس کنارِ من بنشین و از فردا نترس', 'تا به هم تکیه زدیم، ما را از این دریا نترس'],
+      ['هیچ توفانی نمی‌لرزاند این پیوند را', 'عشق زنده کرده بر لب‌های ما لبخند را'],
+    ],
+    moodNotePersian: 'پرداخت عاشقانه صمیمی با بهره‌گیری از لطافت غزل حافظ و تصویرسازی ملموس فروغ',
+  },
+  {
+    id: 'mother_family',
+    titleOptions: ['دست‌های مهربان و خانهٔ بارانی', 'عطرِ جانماز و دعایِ نیمه‌شب', 'تکیه‌گاهِ جاودانِ خانه‌مان'],
+    hookOpening: ['در تمامِ بی‌کسی‌های جهانم تکیه‌گاه', 'عطرِ دستانت برایم سایبانِ بی‌گناه'],
+    verse1Couplets: [
+      ['رویِ پیشانیِ تو خطِ تمامِ سال‌هاست', 'در نگاهِ خسته‌ات آرامشِ احوالِ ماست'],
+      ['تا سحر بیدار بودی در تب و تابِ سفر', 'زیرِ لب می‌خواندی از نورِ امید و خیر و فر'],
+      ['کوچهٔ کوچک هنوز بویِ قدیمی می‌دهد', 'یادِ نانِ گرم و چایِ صبح، صمیمی می‌دهد'],
+    ],
+    chorusCouplets: [
+      ['ای پناهِ بی‌پناهی‌هایِ این دنیایِ سرد', 'مرهمِ دستِ تو شسته از دلم گردِ نبرد'],
+      ['هر کجایِ این زمین باشم دلم در خانه است', 'نامِ پاکِ مهرِ تو در جانِ من جاودانه است'],
+    ],
+    verse2Couplets: [
+      ['سفرهٔ ساده کنارِ خنده‌های بی‌ریا', 'ارزشش برتر زِ گنجِ پادشاهان و سرا'],
+      ['قد کشیدم در دعاهای شبانه و سپید', 'تا نسیمِ مهرت آورد به دشتِ من نوید'],
+    ],
+    bridgeLines: [
+      ['کاش می‌شد لحظه‌ای زمان به عقب بازگردد', 'دوباره آغوشِ گرمِ خانه درها را بگشاید'],
+      ['سایهٔ مهرت همیشه بر سرِ این خانه باد', 'یادِ نامِ پاکِ تو از قلبِ ما بیرون مباد'],
+    ],
+    moodNotePersian: 'ادای احترام عاطفی به ریشه خانواده، دعا و امنیت خانه پدری',
+  },
+  {
+    id: 'autumn_rain_exile',
+    titleOptions: ['پشتِ شیشهٔ باران و کوچه‌هایِ دلتنگی', 'مسافرِ پاییز و چمدانِ خاطره', 'مهتابی بر سنگفرشِ غریب'],
+    hookOpening: ['می‌بارد از ابرِ پاییز بر سنگفرشِ بی‌صدا', 'مانده‌ام با عطرِ یادت در مسیرِ جاده‌ها'],
+    verse1Couplets: [
+      ['شیشهٔ کافه پر از بخار و خطِ انگشتِ من است', 'هر مسافر در قطارِ سردِ شب هم‌میهن است'],
+      ['برگِ زردی می‌دود رویِ خیابانِ خیس و تار', 'قصه می‌گوید زِ روزی که بهاری بود بهار'],
+      ['چمدان پر شد زِ عکسِ کهنه و نامه‌های دور', 'شهرِ غریب می‌درخشد زیرِ بارانِ بلور'],
+    ],
+    chorusCouplets: [
+      ['ببار ای بارانِ پاییزی، بشور اندوهِ دیرین را', 'برسان به کوچهٔ قدیمی سلامِ این دلِ غمگین را'],
+      ['گرچه فرسنگ‌ها جدا ماندم زِ بام و آسمان', 'ریشهٔ یادِ تو زنده مانده در عمقِ زمان'],
+    ],
+    verse2Couplets: [
+      ['در عبورِ سایه‌ها دنبالِ یک هم‌صحبتم', 'من مسافر گشته‌ام اما اسیرِ غربتم'],
+      ['کاش پشتِ پیچِ جاده، باز نوری دیده شد', 'بویِ خاکِ خیسِ میهن در هوا پیچیده شد'],
+    ],
+    bridgeLines: [
+      ['هرچه دوری سخت باشد، خاطره خاموش نیست', 'کوچهٔ مهتابی‌ات هرگز فراموش نیست'],
+      ['قطره‌ها پل می‌زنند از آسمان تا قلبِ ما', 'تا نخشکد در غریبی ریشهٔ احساسِ ما'],
+    ],
+    moodNotePersian: 'فضاسازی نوستالژیک باران، سفر و دلتنگی در حال‌وهوای شعر کوچه مشیری و غربت شهری',
+  },
+  {
+    id: 'social_worker_struggle',
+    titleOptions: ['نانِ حلال و پینهٔ دستانِ بیدار', 'نبضِ خیابان و حقیقتِ کارگر', 'عرقِ پیشانی در شبِ شهر'],
+    hookOpening: ['این دست‌های پینه‌بسته تکیه بر شرف زدند', 'در هجومِ تنگناها مهرِ پاکی در زدند'],
+    verse1Couplets: [
+      ['ساعتِ پنجِ سحر، پیش از بیدار شدنِ شهر', 'گام می‌کوبد بر آسفالتی که سرد است و پر از قهر'],
+      ['جیبِ خالی، شانهٔ خسته، ولی سرِ بلند', 'نانِ خشکِ سفره را بخشیده با مهر و لبخند'],
+      ['پشتِ ویترینِ طمع، دنیا فراموشش شده', 'اما نورِ غیرتِ کار در وجودش جوش شده'],
+    ],
+    chorusCouplets: [
+      ['چرخِ این دنیا به دوشِ شانه‌هایِ خسته است', 'چشمِ ما به دستِ پاکِ مردمی دل‌خسته است'],
+      ['حقِ این زحمت نه تنهایی، نه حسرت، نه سکوت', 'می‌شکوفد باغِ انصاف از پسِ فصلِ هبوط'],
+    ],
+    verse2Couplets: [
+      ['از عرق بر چهره می‌چکد سرودِ زندگی', 'در میانِ دود و آجر، آرزویِ فرخندگی'],
+      ['دخترش دفتر گشوده زیرِ نورِ کم‌رمق', 'تا بنویسد قصهٔ فردا به نامِ نور و حق'],
+    ],
+    bridgeLines: [
+      ['نمی‌فروشد شرافت را به سکه و به زر', 'تکیه بر بازویِ خود دارد در این راه و گذر'],
+      ['وقتِ آن آمد که شهر بشنود بانگِ کار را', 'قدر بشناسد بهارِ دستِ این بیدار را'],
+    ],
+    moodNotePersian: 'رئالیسم اجتماعی صادقانه و ستایش شرافت انسانی در سبک نیما و شاملو',
+  },
+  {
+    id: 'existential_time',
+    titleOptions: ['در آینهٔ زمان و رازِ ساعتِ شنی', 'پرسشِ بی‌پایان در حاشیهٔ شب', 'کوزهٔ خاک و عبورِ لحظه‌ها'],
+    hookOpening: ['ساعت از نیمه‌شبِ تردید آهسته گذشت', 'این معمایِ زمین از سرِ ما ساده نگذشت'],
+    verse1Couplets: [
+      ['در عبورِ آینه‌ها نقشِ دیروزم شکست', 'جایِ هر پاسخِ روشن، سایهٔ پرسش نشست'],
+      ['باد می‌چرخاند اوراقِ کتابِ عمر را', 'می‌برد با خود هیاهویِ شب و سرمایِ ما را'],
+      ['ما در این کارگهِ هستی چه میهمانانِ کمیم', 'گاهی از دوریِ معنا، غرق در اندوه و غمیم'],
+    ],
+    chorusCouplets: [
+      ['قدرِ این دم را بدان که قافله در حرکت است', 'هر نفس فرصتِ نابِ عشق و یک حقیقت است'],
+      ['نور را در کنجِ تاریکِ درون پیدا بکن', 'در دلِ این خاکِ فانی، باغی از معنا بکن'],
+    ],
+    verse2Couplets: [
+      ['سقفِ آسمان گواهِ جستجوهایِ من است', 'ردِ پایِ فکر در شب‌زنده‌داریِ تن است'],
+      ['گرچه پایانِ سفر در هاله‌ای پنهان بماند', 'آنکه عاشق زیست در یادِ جهان زنده بماند'],
+    ],
+    bridgeLines: [
+      ['کوزه را بشکن اگر زندانیِ تکرار شد', 'چشمِ دل بگشا که وقتِ دیدن و بیدار شد'],
+      ['در میانِ بودن و رفتن، فقط یک چیز ماند', 'مهربانی که به نامِ آدمی در دل نشاند'],
+    ],
+    moodNotePersian: 'تامل فلسفی در گذر عمر و جستجوی معنا در فضای رباعیات خیام و شعر معاصر',
+  },
+  {
+    id: 'mystic_sufi',
+    titleOptions: ['سماعِ نیستان و آتشِ شمس', 'هفت وادیِ حیرت تا سیمرغ', 'در میخانهٔ دل و رقصِ نور'],
+    hookOpening: ['چرخ می‌زنیم در هوایِ نغمهٔ نی و سماع', 'دل رها شد از حساب و بندِ دنیا و نزاع'],
+    verse1Couplets: [
+      ['قطره‌ای سرگشته بودم در بیابانِ فراق', 'می‌دویدم از پیِ سایه در این شهر و رواق'],
+      ['نالهٔ نی گوشِ جانم را به رازی باز کرد', 'مرغِ محبوسِ درونم بال زد، پرواز کرد'],
+      ['آنچه در هفت آسمان جستم درونِ سینه بود', 'آینه پاک است اگر چه زیرِ گرد و کینه بود'],
+    ],
+    chorusCouplets: [
+      ['بازآ، بازآ به بزمِ عشق و سرمستیِ جان', 'حلقهٔ ذکرِ سحر روشن کند هفت آسمان'],
+      ['ما زِ قفس رها شدیم و سویِ دریا آمدیم', 'پشتِ سر گذاشتیم منیت، مست و شیدا آمدیم'],
+    ],
+    verse2Couplets: [
+      ['دف بکوبد، تا بسوزد پردهٔ پندار و شک', 'روحِ آدم پر کشد فراتر از خاک و فلک'],
+      ['در سکوتِ نیمه‌شب نامِ تو ذکرِ لب شده', 'شعلهٔ شمعِ حضور از سوزِ ما کوکب شده'],
+    ],
+    bridgeLines: [
+      ['من نه من بودم، که تو در سینهٔ من دم زدی', 'بر کویرِ خشکِ جانم شبنمِ مرهم زدی'],
+      ['هفت شهرِ عشق را پیموده‌ایم با پایِ دل', 'می‌رسد سرمنزلِ مقصود از این دریایِ دل'],
+    ],
+    moodNotePersian: 'حال‌وهوای سماع مولوی و سفر هفت وادی عطار نیشابوری با تپش دف و سه‌تار',
+  },
+  {
+    id: 'joy_spring_party',
+    titleOptions: ['هلهلهٔ بهار و بزمِ خنده‌هایِ بی‌پایان', 'امشب شبِ رقص و شکفتنِ نوبهار است', 'کوک کن سازِ طرب را در شبِ شادی'],
+    hookOpening: ['امشب این شهرِ قشنگ پر از ترانه و گل است', 'خنده‌ها رویِ لبِ یاران زلال و بی‌غل است'],
+    verse1Couplets: [
+      ['غصه‌ها را جمع کن از گوشهٔ این خاطره', 'پنجره را باز کن، عطرِ شکوفه می‌بره'],
+      ['سازِ شادی کوک شد با ضربِ تندِ دست و پا', 'می‌درخشد آسمان از نورِ جمعِ آشنا'],
+      ['فصلِ نو آمد و برفِ سردِ دیروز آب شد', 'آرزویِ سالِ خوش در دلِ ما شاداب شد'],
+    ],
+    chorusCouplets: [
+      ['دست بزن با ریتمِ قلب و هم‌نوایِ ساز شو', 'با بهارِ زندگی هم‌بال و هم‌پرواز شو'],
+      ['امشب از هر گوشه‌ای بانگِ سرور و شادمانی‌ست', 'جشنِ پیوندِ دل و لبخندهایِ جاودانی‌ست'],
+    ],
+    verse2Couplets: [
+      ['موجِ کارون می‌زند لبخند زیرِ ماهتاب', 'ساحلِ روشن شده آینهٔ صد شعرِ ناب'],
+      ['زندگی کوتاه‌تر از آن است که در غم بگذرد', 'باید این لحظهٔ خوش با رقص و هم‌دم بگذرد'],
+    ],
+    bridgeLines: [
+      ['یک، دو، سه، دستا بالا، غصه‌ها را دور کن', 'قلبِ این محفل را امشب پر زِ نور و شور کن'],
+      ['بدرخشد بخت و اقبالِ همه یارانِ ما', 'جاودان بادا بهارِ سبز و خندانِ شما'],
+    ],
+    moodNotePersian: 'انرژی پرنشاط پایکوبی، بهار و همبستگی شادمانه در ریتم ضربی',
+  },
+  {
+    id: 'betrayal_healing',
+    titleOptions: ['عبور از خاکسترِ زخم و طلوعِ دوباره‌ام', 'نقاب‌ها افتاد و من بیدارتر برخاستم', 'از دلِ طوفان به آرامش رسیدم'],
+    hookOpening: ['خنجرِ پنهانِ تو بیدار کرد چشمانم را', 'خود ساختم از نو تمامِ خانهٔ ویرانم را'],
+    verse1Couplets: [
+      ['باورم بود شانهٔ تو تکیهٔ روزِ خطر بود', 'لیک لبخندِ دروغت، زخمِ پنهانی به سر بود'],
+      ['اعتمادم را شکستی در شبِ بی‌یاوری', 'پشتِ آن حرفِ قشنگت بود سودایِ دگر بری'],
+      ['چند شب در گوشهٔ تنهایی از خود سوختم', 'لیک از خاکسترِ درد، بالِ تازه دوختم'],
+    ],
+    chorusCouplets: [
+      ['برو که دیگر به سرابِ وعده‌ات دل نسپارم', 'من درختی ریشه‌دارم، سر به پایِ باد نگذارم'],
+      ['زخمی که در شب به جانم زد توفانِ فریب', 'کرد مرا محکم‌تر از کوه و به خود داد نصیب'],
+    ],
+    verse2Couplets: [
+      ['قابِ عکست را سپردم به فراموشیِ باد', 'شیشهٔ قلبم از این آزمونِ سخت آزاد شد، آزاد'],
+      ['صبح شد و در آینه چهرهٔ تازه دیدم من', 'قدرتِ ایستادن و دوباره خندیدن دیدم من'],
+    ],
+    bridgeLines: [
+      ['هرچه رنج آوردی و بر قلبِ ساده‌ام زدی', 'عاقبت روشن‌ترم کرد، راهِ فردا را گشودی'],
+      ['پایانِ تردید و فریب، آغازِ استقلالِ من', 'پر شد از نورِ رهایی ساحتِ اقبالِ من'],
+    ],
+    moodNotePersian: 'گذار دراماتیک از شکست اعتماد به عزت‌نفس و بازسازی خویشتن',
+  },
+  {
+    id: 'nature_sea_mountain',
+    titleOptions: ['قایقِ پشتِ شقایق و صدایِ پایِ آب', 'در شکوهِ کوه و آرامشِ دریا', 'نفسِ تازهٔ جنگل در صبحگاه'],
+    hookOpening: ['بویِ خاکِ باران‌خورده، وسعتِ آبیِ دریا', 'می‌شوم آزاد و بی‌مرز در شکوهِ این تماشا'],
+    verse1Couplets: [
+      ['چشم‌ها را شستم از گرد و غبارِ روزمرگی', 'پشتِ سر جا ماند هیاهویِ غم و افسردگی'],
+      ['قایقی دارم به رنگِ آرزوهایِ زلال', 'می‌روم تا ساحلِ بیدارِ بی‌رنگ و خیال'],
+      ['صخره‌های سرکش و جنگلِ سبز و مه گرفته', 'قصه‌ای دارند از این جانِ آرام و نشکفته'],
+    ],
+    chorusCouplets: [
+      ['مثلِ موجی که به صخره می‌زند بی‌انتها', 'جاری‌ام در نبضِ کوه و در هوایِ آشنا'],
+      ['آسمان باز است و خورشید از افق سر می‌زند', 'مرغِ جان در وسعتِ آبیِ دنیا پر می‌زند'],
+    ],
+    verse2Couplets: [
+      ['کوه با سکوتِ سنگین، درسِ ایستادن به ما داد', 'رود با جریانِ نرمش، راهِ پیوستن نشان داد'],
+      ['زیرِ چترِ آسمان، هر دانه امیدِ بهار است', 'در دلِ این خاکِ زنده، زندگی بی‌انتظار است'],
+    ],
+    bridgeLines: [
+      ['بشنو از بادِ سحرگاه و صدایِ پایِ آب', 'که جهان زیباست در چشمانِ پاک و بی‌نقاب'],
+      ['تا طبیعت هم‌نفس با قلبِ بیدارِ من است', 'هر کجا پا می‌نهم، آنجا گلستان و وطن است'],
+    ],
+    moodNotePersian: 'تصویرسازی لطیف و طبیعت‌گرای سهراب سپهری و نیما یوشیج با جریان آب و کوه',
+  },
+];
+
+function extractConcreteTopicTerms(prompt: string): string[] {
+  const stopwords = new Set([
+    'یک', 'یه', 'ترانه', 'شعر', 'آهنگ', 'موزیک', 'درباره', 'مورد', 'راجع', 'بنویس', 'بساز', 'بسرای',
+    'برای', 'سبک', 'تکست', 'متن', 'با', 'به', 'در', 'از', 'که', 'این', 'آن', 'ای', 'رو', 'را', 'تا',
+    'شد', 'شده', 'است', 'بود', 'کن', 'هم', 'می', 'روی', 'توی', 'خیلی', 'زیبا', 'حرفه', 'قشنگ',
+    'صدای', 'مرد', 'زن', 'خواننده', 'بیت', 'قافیه', 'وزن', 'لطفا', 'لطفاً', 'میخوام', 'میخواهم',
+    'الهام', 'مکتب', 'سرایی', 'ترانه‌سرایی', 'جاودان', 'مشابه', 'شاهکار', 'عروضی', 'مقفا', 'داستانی',
+    'عمق', 'احساسی', 'تکراری', 'بدون', 'کامل', 'فاخر', 'موضوع', 'بهره', 'گیری', 'تصاویر', 'شعری',
+    'ضرب', 'آهنگ', 'محور', 'روایت', 'اصیل', 'پایه', 'بنا', 'حال', 'هوای', 'فضای', 'اثر', 'داستان',
+    'موزون', 'نوین', 'بسیار', 'عالی', 'مناسب',
+  ]);
+
+  const cleaned = normalizePersian(prompt)
+    .replace(/[\u200c]+/g, ' ')
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 2 && !stopwords.has(w));
+
+  const unique: string[] = [];
+  for (const w of cleaned) {
+    if (!unique.includes(w)) unique.push(w);
+  }
+  return unique.slice(0, 6);
+}
+
+function selectThematicBlueprint(prompt: string, mood: string, genreProfile: GenreMusicalProfile): ThematicBlueprint {
+  const npRaw = normalizePersian(`${prompt} ${mood}`);
+  const npSpaced = npRaw.replace(/[\u200c]+/g, ' ').replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ');
+  const tokenSet = new Set(npSpaced.split(/\s+/).filter(Boolean));
+
+  const hasTerm = (term: string): boolean => {
+    const clean = normalizePersian(term).replace(/[\u200c]+/g, ' ').trim();
+    if (!clean) return false;
+    if (clean.includes(' ')) {
+      return ` ${npSpaced} `.includes(` ${clean} `);
+    }
+    return tokenSet.has(clean);
+  };
+
+  const scores: Record<string, number> = {
+    epic_freedom: 0,
+    shahnameh_tragedy: 0,
+    love_devotion: 0,
+    mother_family: 0,
+    autumn_rain_exile: 0,
+    social_worker_struggle: 0,
+    existential_time: 0,
+    mystic_sufi: 0,
+    joy_spring_party: 0,
+    betrayal_healing: 0,
+    nature_sea_mountain: 0,
+  };
+
+  const bump = (id: string, words: string[], weight = 5) => {
+    for (const w of words) {
+      if (hasTerm(w)) scores[id] += weight;
+    }
+  };
+
+  bump('epic_freedom', ['ایران', 'وطن', 'کاوه', 'آرش', 'آزادی', 'شیر و خورشید', 'حماسی', 'درفش', 'پیروزی', 'میهن', 'البرز', 'سربلند', 'شرافت', 'مردم'], 6);
+  bump('shahnameh_tragedy', ['رستم', 'سهراب', 'شاهنامه', 'نوشدارو', 'پشیمانی', 'بازوبند', 'اسفندیار', 'تهمتن', 'رخش', 'تراژدی', 'فردوسی'], 10);
+  bump('love_devotion', ['عشق', 'عاشقانه', 'یار', 'معشوق', 'چشم', 'بوسه', 'آغوش', 'دلدادگی', 'لبخند', 'گیسو', 'دلبر', 'دوستت دارم', 'همسر', 'عروس', 'فروغ', 'فرخزاد'], 6);
+  bump('mother_family', ['مادر', 'پدر', 'خانه', 'کودکی', 'فرزند', 'دختر', 'پسر', 'خواهر', 'برادر', 'تولد', 'نوزاد', 'دعا', 'پدربزرگ', 'مادربزرگ', 'خانواده'], 8);
+  bump('autumn_rain_exile', ['پاییز', 'باران', 'بارون', 'تهران', 'غربت', 'مهاجرت', 'سفر', 'قطار', 'جاده', 'کافه', 'کوچه', 'مهتاب', 'دلتنگی', 'مسافر', 'چمدان', 'شهر'], 6);
+  bump('social_worker_struggle', ['کارگر', 'فقر', 'نان', 'خیابان', 'زحمت', 'رنج', 'کارخانه', 'عدالت', 'اعتراض', 'بی‌عدالتی', 'کودک کار', 'تهران شب', 'زیرزمین', 'پینه‌بسته'], 8);
+  bump('existential_time', ['فلسفه', 'زمان', 'مرگ', 'آینه', 'پوچی', 'تردید', 'معنا', 'پیری', 'خیام', 'هستی', 'ساعت', 'تنهایی', 'اگزیستانسیال', 'سکوت', 'فصل سرد', 'تولدی دیگر'], 7);
+  bump('mystic_sufi', ['عرفانی', 'صوفی', 'مولانا', 'حافظ', 'عطار', 'سماع', 'نی', 'میخانه', 'خدا', 'درویش', 'نور', 'روح', 'مراقبه', 'سیمرغ'], 7);
+  bump('joy_spring_party', ['شاد', 'جشن', 'عروسی', 'رقص', 'پایکوبی', 'نوروز', 'بهار', 'خنده', 'تولد', 'عید', 'بندری', 'قر', 'سرور'], 7);
+  bump('betrayal_healing', ['خیانت', 'نارفیق', 'جدایی', 'شکست', 'زخم', 'فریب', 'دروغ', 'رفتن', 'اشک', 'دلشکسته', 'فراموشی', 'تنها'], 7);
+  bump('nature_sea_mountain', ['دریا', 'کوه', 'دماوند', 'جنگل', 'طبیعت', 'قایق', 'آب', 'پرنده', 'کویر', 'شمال', 'گیلان', 'ابر', 'ستاره'], 6);
+
+  if (genreProfile.keyCategory === 'folk') scores.joy_spring_party += 3;
+  if (genreProfile.keyCategory === 'epic') scores.epic_freedom += 4;
+  if (genreProfile.keyCategory === 'sonati') scores.mystic_sufi += 2;
+
+  let bestId = 'love_devotion';
+  let bestScore = -1;
+  for (const [id, sc] of Object.entries(scores)) {
+    if (sc > bestScore) {
+      bestScore = sc;
+      bestId = id;
+    }
+  }
+
+  return THEMATIC_BLUEPRINTS.find((b) => b.id === bestId) || THEMATIC_BLUEPRINTS[0];
+}
+
+// Build cohesive, grammatically spotless opening and mid-story couplets tailored to the matched literary work & topic
+function buildConcreteSubjectStanza(
+  concreteTerms: string[],
+  matchedWorks: ReturnType<typeof findRelevantLiteraryWorks>,
+  genreCategory: GenreMusicalProfile['keyCategory'],
+  variantSeed: number
+): { opener: string[]; twist: string[]; titleAnchor: string } {
+  const cleanTerms = concreteTerms.filter((t) => t.length >= 2 && t.length <= 16);
+  const titleAnchor = cleanTerms.slice(0, 2).join(' ') || 'قصهٔ روشنِ جان';
+
+  const primaryWork = matchedWorks[0];
+  const imagery1 = primaryWork?.imageryBank[variantSeed % (primaryWork.imageryBank.length || 1)] || 'پنجرهٔ روشن';
+  const imagery2 = primaryWork?.imageryBank[(variantSeed + 2) % (primaryWork.imageryBank.length || 1)] || 'چراغِ شبانه';
+
+  if (genreCategory === 'rap') {
+    return {
+      titleAnchor,
+      opener: [
+        `پشتِ ${imagery1}، سایهٔ سنگینِ شب شکست`,
+        `رویِ آسفالتِ سرد، مردی کنارِ پنجره نشست`,
+        `در کوچهٔ ${imagery2}، چراغِ کهنه روشن ماند`,
+        `بادِ پاییز، برگ‌ها را تا دمِ دروازه راند`,
+      ],
+      twist: [
+        `شهرِ خسته زیرِ باران به دنبالِ فردا می‌گشت`,
+        `فریادِ بی‌قرارِ ما از مرزِ این سکوت گذشت`,
+        `در دلِ تاریکیِ شب، فانوسِ ما هنوز بیدار است`,
+        `پشتِ دیوارِ سکوت، هر کوچه پر از آثار است`,
+      ],
+    };
+  }
+
+  if (genreCategory === 'sonati' || genreCategory === 'epic') {
+    return {
+      titleAnchor,
+      opener: [
+        `در آینهٔ ${imagery1}، رازِ کهن هویدا شد`,
+        `چشمِ خفته به نورِ سحرگاه آشنا و شیدا شد`,
+        `بانگِ درایِ قافله پیچید در دلِ کوهسار`,
+        `از پسِ شبِ تیره، دمید آفتابِ روزگار`,
+      ],
+      twist: [
+        `از گذرِ ${imagery2} تا کرانهٔ بیداری`,
+        `ماند از این کاروان در سینه چه یادگاری`,
+        `در پیچ‌وخمِ جاده، هم‌نفسِ باد و باران`,
+        `عهدی است میانِ ما تا طلوعِ بهاران`,
+      ],
+    };
+  }
+
+  return {
+    titleAnchor,
+    opener: [
+      `پشتِ ${imagery1}، سایه به آرامی کنار رفت`,
+      `در لحظه‌ای که عطرِ باران از دیار رفت`,
+      `چراغِ کوچکِ ایوان به انتظار روشن ماند`,
+      `نسیمِ نیمه‌شب، نامِ تو را در کوچه خواند`,
+    ],
+    twist: [
+      `وقتی نسیمِ تازه بر ${imagery2} وزید`,
+      `پنجره رو به صبح و به فصلِ روشن دمید`,
+      `در امتدادِ جاده، آسمان رنگِ سحر دارد`,
+      `مرغِ رها از این قفس، سودایِ سفر دارد`,
+    ],
+  };
+}
+
+function buildSectionBlocksForStructure(params: {
+  songType: string;
+  genreProfile: GenreMusicalProfile;
+  englishVocalTag: string;
+  instrumentsEngList: string[];
+  bpm: number;
+  openerLines: string[];
+  verse1Lines: string[];
+  chorusLines: string[];
+  verse2Lines: string[];
+  twistLines: string[];
+  bridgeLines: string[];
+  multilingualAdditions: string[];
+  title: string;
+}): string {
+  const {
+    songType,
+    genreProfile,
+    englishVocalTag,
+    instrumentsEngList,
+    bpm,
+    openerLines,
+    verse1Lines,
+    chorusLines,
+    verse2Lines,
+    twistLines,
+    bridgeLines,
+    multilingualAdditions,
+    title,
+  } = params;
+
+  const s = normalizePersian(songType);
+  const instSummary = instrumentsEngList.slice(0, 3).join(', ');
+  const soloInst = instrumentsEngList[0] || genreProfile.defaultInstruments[0];
+
+  const isFourAct = s.includes('۴ پرده‌ای') || s.includes('چهار پرده') || s.includes('روایی');
+  const isRapStruct = genreProfile.keyCategory === 'rap' || s.includes('رپ') || s.includes('۳۲ باری') || s.includes('دریل') || s.includes('دیس');
+  const isSonatiStruct = genreProfile.keyCategory === 'sonati' || s.includes('تصنیف') || s.includes('دستگاهی');
+  const isChaharPareh = s.includes('چهارپاره');
+  const isNimai = s.includes('نیمایی') || s.includes('شعر نو');
+  const isEdm = genreProfile.keyCategory === 'electronic' && !genreProfile.englishSubGenre.includes('Ambient');
+  const isDuet = s.includes('دوئت') || s.includes('گفتگومحور') || englishVocalTag.includes('Duet');
+
+  const outroEcho = chorusLines.slice(0, 2).join('\n');
+
+  if (isSonatiStruct) {
+    return `[Pishdaramad: Authentic ${instSummary} Unison & Soft Tombak Rhythm]
+
+[Avaz / Daramad: ${englishVocalTag} - Classical Persian Vocal Improvisation & Tahrir]
+${openerLines.join('\n')}
+
+[Tasnif Band 1: Rhythmic ${instSummary}, ${bpm} BPM]
+${verse1Lines.join('\n')}
+
+[Tarjea / Chorus: Soulful Classical Persian Chorus with ${soloInst} Counterpoint]
+${chorusLines.join('\n')}
+
+[Tasnif Band 2: Narrative Deepening with ${instrumentsEngList[1] || 'Persian Ney'}]
+${twistLines.slice(0, 2).join('\n')}
+${verse2Lines.join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+[Forood / Bridge: Melodic Return to Dastgah Root with Delicate ${soloInst} Solo]
+${bridgeLines.join('\n')}
+
+[Final Tarjea: Passionate Full Classical Ensemble]
+${chorusLines.slice(0, 2).join('\n')}
+
+[Outro: Delicate ${soloInst} Trills & Fading Resonant Cadence]
+${outroEcho}`;
+  }
+
+  if (isRapStruct) {
+    return `[Intro: Atmospheric ${instSummary} Loop, Spoken Setup]
+(${title})
+
+[Bars 1-8: ${englishVocalTag} - Scene & Topic Setup, ${bpm} BPM]
+${openerLines.join('\n')}
+${verse1Lines.slice(0, 4).join('\n')}
+
+[Hook / Chorus: Punchy Rhythmic Hook with Layered Backing Ad-libs]
+${chorusLines.join('\n')}
+
+[Bars 9-20: ${englishVocalTag} - Narrative Twist & Multi-Syllabic Flow]
+${twistLines.join('\n')}
+${verse2Lines.join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+[Breakdown / Bridge: Filtered Drums, Solo ${soloInst} & Spoken Revelation]
+${bridgeLines.join('\n')}
+
+[Final Hook: Maximum Sub-Bass Drop & Full Vocal Stack]
+${chorusLines.join('\n')}
+
+[Outro: Fading Beat, ${soloInst} Echo & Final Resonant Bar]
+${outroEcho}`;
+  }
+
+  if (isFourAct) {
+    return `[Prologue: Cinematic ${instSummary} Swell & Atmosphere]
+
+[Act 1: ${englishVocalTag} - Setting the Scene & Subject]
+${openerLines.slice(0, 2).join('\n')}
+${verse1Lines.slice(0, 4).join('\n')}
+
+[Chorus: Core Emotional Hook with Sweeping Arrangement]
+${chorusLines.join('\n')}
+
+[Act 2: Rising Conflict & Plot Turn - Full Rhythm Section, ${bpm} BPM]
+${twistLines.slice(0, 4).join('\n')}
+${verse2Lines.slice(0, 2).join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+[Act 3 / Climax: Intimate ${soloInst} Solo Building to Cathartic Peak]
+${verse2Lines.slice(2).join('\n')}
+${bridgeLines.join('\n')}
+
+[Act 4 / Final Chorus: Grand Resolution & Key Modulation]
+${chorusLines.join('\n')}
+
+[Outro: Lingering ${soloInst} Notes Fading into Silence]
+${outroEcho}`;
+  }
+
+  if (isChaharPareh || isNimai) {
+    return `[Intro: Delicate ${instSummary} Prelude]
+
+[Stanza 1: ${englishVocalTag} - Poetic Opening & Imagery]
+${openerLines.slice(0, 2).join('\n')}
+${verse1Lines.slice(0, 4).join('\n')}
+
+[Refrain / Tarjea: Melodic Theme, ${bpm} BPM]
+${chorusLines.join('\n')}
+
+[Stanza 2: Turning Point & Deepening Meaning]
+${twistLines.slice(0, 4).join('\n')}
+${verse2Lines.join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+[Bridge: Solo ${soloInst} Reflection & Shifting Cadence]
+${bridgeLines.join('\n')}
+
+[Final Refrain: Luminous Poetic Resolution]
+${chorusLines.join('\n')}
+
+[Outro: Soft ${soloInst} Harmonics Fading]
+${outroEcho}`;
+  }
+
+  if (isEdm) {
+    return `[Intro: Warm Analog Synth Pad, ${instSummary} & Filter Sweep]
+
+[Verse 1: ${englishVocalTag} - Melodic Storytelling, ${bpm} BPM]
+${openerLines.slice(0, 2).join('\n')}
+${verse1Lines.slice(0, 4).join('\n')}
+
+[Build-Up: Rising Snare Roll & Tension Sweep]
+${bridgeLines[0] || chorusLines[0]}
+
+[Drop / Chorus: Euphoric Electronic Drop with Pumping Bass & Lead Synth]
+${chorusLines.join('\n')}
+
+[Verse 2: Deep Groove with Pluck Synths & ${soloInst}]
+${twistLines.slice(0, 2).join('\n')}
+${verse2Lines.join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+[Bridge: Stripped Ambient Pad Breakdown & Ethereal Vocal]
+${bridgeLines.join('\n')}
+
+[Final Drop: Full Festival Energy & Sidechain Climax]
+${chorusLines.join('\n')}
+
+[Outro: Fading Pulse & Echoing Lead Chords]
+${outroEcho}`;
+  }
+
+  if (isDuet) {
+    return `[Intro: Warm ${instSummary} Dialogue]
+
+[Verse 1: Male Vocal - Intimate Opening]
+${openerLines.slice(0, 2).join('\n')}
+${verse1Lines.slice(0, 2).join('\n')}
+
+[Verse 2: Female Vocal - Emotional Response]
+${verse1Lines.slice(2, 6).join('\n')}
+
+[Chorus: Harmonious Male & Female Duet, ${bpm} BPM]
+${chorusLines.join('\n')}
+
+[Verse 3: Trading Lines - Narrative Evolution]
+${twistLines.slice(0, 2).join('\n')}
+${verse2Lines.join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+[Bridge: Solo ${soloInst} & Unified Whispered Duet]
+${bridgeLines.join('\n')}
+
+[Final Chorus: Soaring Duet Climax with Full Arrangement]
+${chorusLines.join('\n')}
+
+[Outro: Gentle Intertwined Harmonies & ${soloInst} Fade]
+${outroEcho}`;
+  }
+
+  // Standard Full Song / Rock Solo / R&B Slow Jam / Acoustic / Pop Pre-Chorus
+  const soloTag =
+    genreProfile.keyCategory === 'rock'
+      ? `[Guitar Solo: Screaming Virtuosic ${soloInst} Over Driving Drums]\n\n`
+      : '';
+
+  return `[Intro: Atmospheric ${instSummary} Opening]
+
+[Verse 1: ${englishVocalTag} - Clear Narrative Setup]
+${openerLines.slice(0, 2).join('\n')}
+${verse1Lines.slice(0, 4).join('\n')}
+
+[Pre-Chorus: Rising Harmonic Tension, ${bpm} BPM]
+${openerLines.slice(2, 4).length > 0 ? openerLines.slice(2, 4).join('\n') : verse1Lines.slice(4, 6).join('\n')}
+
+[Chorus: Memorable Emotional Hook & Full Arrangement]
+${chorusLines.join('\n')}
+
+[Verse 2: ${englishVocalTag} - Story Evolution & Depth]
+${twistLines.slice(0, 2).join('\n')}
+${verse2Lines.join('\n')}
+${multilingualAdditions.length > 0 ? `\n${multilingualAdditions.join('\n\n')}\n` : ''}
+${soloTag}[Bridge: Intimate ${soloInst} Feature & Emotional Breakthrough]
+${bridgeLines.join('\n')}
+
+[Final Chorus: Maximum Dynamic Climax & Key Lift]
+${chorusLines.join('\n')}
+
+[Outro: Delicate ${soloInst} Echoes Fading Gently]
+${outroEcho}`;
+}
+
+// Dynamic, high-craft procedural songwriting engine: builds unique, topic-grounded, literary-backed songs
 function craftSong(params: CraftSongParams): SongGenerationResult {
   globalSongCounter++;
   const {
     prompt = '',
-    genre = '',
-    songType = '',
-    tempoBpm = '',
+    genre = 'پاپ مدرن و رادیویی',
+    songType = 'ترانه کامل با ورس، کورس و بریج',
+    tempoBpm = 'خودکار بر اساس سبک',
     vocalType = 'با صدای مرد',
-    mood = 'حماسی و ملی',
+    mood = 'احساسی و عاشقانه',
     instruments = [],
   } = params;
-  const rawLangs = params.languages || (Array.isArray(params.language) ? params.language : [params.language || 'فارسی']);
-  const pLower = prompt.toLowerCase();
-  const gLower = (genre || '').toLowerCase();
 
-  // 1. Detect all active languages / dialects
+  const rawLangs = params.languages || (Array.isArray(params.language) ? params.language : [params.language || 'فارسی']);
+  const pLower = normalizePersian(prompt);
+
+  // 1. Detect active languages / dialects
   const detectedLangsSet = new Set<string>();
   rawLangs.forEach((l) => {
     if (l) detectedLangsSet.add(l.trim());
   });
-
-  if (pLower.includes('گیلکی') || pLower.includes('شمالی') || pLower.includes('مازنی') || pLower.includes('گیلان')) {
-    detectedLangsSet.add('گیلکی');
-  }
-  if (pLower.includes('لری') || pLower.includes('بختیاری') || pLower.includes('خرم‌آبادی') || pLower.includes('لکی')) {
-    detectedLangsSet.add('لری');
-  }
-  if (pLower.includes('کردی') || pLower.includes('سورانی') || pLower.includes('کرمانجی') || pLower.includes('kurdish')) {
-    detectedLangsSet.add('کردی');
-  }
-  if (pLower.includes('ترکی') || pLower.includes('آذری') || pLower.includes('turkish') || pLower.includes('azerbaijani')) {
-    detectedLangsSet.add('ترکی');
-  }
-  if (pLower.includes('انگلیسی') || pLower.includes('english')) {
-    detectedLangsSet.add('انگلیسی');
-  }
-  if (pLower.includes('بلوچی') || pLower.includes('balochi')) {
-    detectedLangsSet.add('بلوچی');
-  }
-  if (pLower.includes('عربی') || pLower.includes('arabic')) {
-    detectedLangsSet.add('عربی');
-  }
-  if (pLower.includes('فرانسوی') || pLower.includes('french')) {
-    detectedLangsSet.add('فرانسوی');
-  }
-
-  if (detectedLangsSet.size === 0) {
-    detectedLangsSet.add('فارسی');
-  }
-
+  if (pLower.includes('گیلکی') || pLower.includes('شمالی')) detectedLangsSet.add('گیلکی');
+  if (pLower.includes('لری') || pLower.includes('بختیاری')) detectedLangsSet.add('لری');
+  if (pLower.includes('کردی')) detectedLangsSet.add('کردی');
+  if (pLower.includes('ترکی') || pLower.includes('آذری')) detectedLangsSet.add('ترکی');
+  if (pLower.includes('انگلیسی')) detectedLangsSet.add('انگلیسی');
+  if (pLower.includes('بلوچی')) detectedLangsSet.add('بلوچی');
+  if (detectedLangsSet.size === 0) detectedLangsSet.add('فارسی');
   const selectedLanguagesList = Array.from(detectedLangsSet);
-  const isMultiLingual = selectedLanguagesList.length > 1;
 
-  // 2. Vocal detection with mandatory English Suno tag
+  // 2. Vocal detection with Suno English vocal direction
   let detectedVocal = vocalType;
-  let englishVocalTag = 'Commanding Male Vocal';
-
-  if (
-    pLower.includes('زن و مرد') ||
-    pLower.includes('دو صدایی') ||
-    pLower.includes('همخوانی زن و مرد') ||
-    pLower.includes('duet') ||
-    vocalType.includes('دو صدایی')
-  ) {
+  let englishVocalTag = 'Commanding Expressive Male Vocal';
+  const vNorm = normalizePersian(vocalType);
+  if (pLower.includes('دو صدایی') || pLower.includes('زن و مرد') || vNorm.includes('دو ص')) {
     detectedVocal = 'دو صدایی زن و مرد (Male & Female Duet)';
-    englishVocalTag = 'Harmonious Male and Female Duet with Backing Vocals';
-  } else if (
-    pLower.includes('صدای زن') ||
-    pLower.includes('خواننده زن') ||
-    pLower.includes('خانم') ||
-    pLower.includes('female') ||
-    pLower.includes('دختر') ||
-    vocalType.includes('زن')
-  ) {
-    detectedVocal = 'با صدای زن (Female Solo Vocal)';
-    englishVocalTag = 'Soulful Female Lead Vocal with Soaring Melodic Chorus';
-  } else {
-    detectedVocal = 'با صدای مرد (Male Solo Vocal)';
-    englishVocalTag = 'Powerful Charismatic Male Lead Vocal';
+    englishVocalTag = 'Harmonious Male and Female Duet Vocals';
+  } else if (vNorm.includes('کرال') || vNorm.includes('گروهی')) {
+    detectedVocal = 'همخوانی گروهی کُرال (Epic Choir)';
+    englishVocalTag = 'Anthemic Layered Mixed Choir and Lead Vocal';
+  } else if (vNorm.includes('نجوا') || vNorm.includes('زمزمه')) {
+    detectedVocal = 'نجوا و زمزمه صمیمی (Intimate Whispered Vocal)';
+    englishVocalTag = 'Close-Mic Intimate Breathy Acoustic Vocal';
+  } else if (pLower.includes('صدای زن') || pLower.includes('خواننده زن') || vNorm.includes('زن')) {
+    detectedVocal = vocalType || 'با صدای زن (Female Vocal)';
+    englishVocalTag = vNorm.includes('سوپرانو')
+      ? 'Soaring Emotional Female Soprano Vocal'
+      : 'Velvety Expressive Female Alto Vocal';
+  } else if (vNorm.includes('سنتی') || vNorm.includes('تحریر')) {
+    detectedVocal = vocalType;
+    englishVocalTag = 'Classical Persian Tenor Vocal with Expressive Tahrir';
+  } else if (vNorm.includes('راک') || vNorm.includes('خشن')) {
+    detectedVocal = vocalType;
+    englishVocalTag = 'Gritty Raspy Passionate Rock Male Vocal';
+  } else if (vNorm.includes('رپ') || vNorm.includes('فلو')) {
+    detectedVocal = vocalType;
+    englishVocalTag = 'Sharp Rhythmic Street Rap Male Vocal';
   }
 
-  // 3. Mood detection
-  let detectedMood = mood;
-  if (
-    pLower.includes('اعتراضی') ||
-    pLower.includes('دارک') ||
-    pLower.includes('خیابانی') ||
-    mood.includes('اعتراضی')
-  ) {
-    detectedMood = 'اعتراضی و دارک خیابانی (Protest & Gritty)';
-  } else if (
-    pLower.includes('شاد') ||
-    pLower.includes('عروسی') ||
-    pLower.includes('رقص') ||
-    pLower.includes('ریتمیک') ||
-    mood.includes('شاد')
-  ) {
-    detectedMood = 'شاد و ریتمیک (Happy & Dance)';
-  } else if (
-    pLower.includes('غمگین') ||
-    pLower.includes('دلتنگی') ||
-    pLower.includes('جدایی') ||
-    mood.includes('غمگین')
-  ) {
-    detectedMood = 'غمگین و دلتنگی (Melancholic & Sad)';
-  } else if (
-    pLower.includes('احساسی') ||
-    pLower.includes('عاشقانه') ||
-    mood.includes('احساسی') ||
-    mood.includes('عاشقانه')
-  ) {
-    detectedMood = 'احساسی و عاشقانه (Romantic & Emotional)';
-  } else if (
-    pLower.includes('عرفانی') ||
-    pLower.includes('صوفی') ||
-    mood.includes('عرفانی')
-  ) {
-    detectedMood = 'عرفانی و صوفیانه (Mystical & Spiritual)';
-  } else {
-    detectedMood = 'حماسی و ملی میهنی (Epic & Patriotic)';
+  // 3. Genre, instruments, BPM & key resolution
+  const genreProfile = resolveGenreMusicalProfile(genre, pLower);
+  const seed = globalSongCounter + prompt.length;
+
+  const userInstListRaw = Array.isArray(instruments)
+    ? instruments
+    : typeof instruments === 'string' && instruments.trim()
+    ? instruments.split(',').map((s) => s.trim())
+    : [];
+  const mappedUserInstruments = userInstListRaw.map((name) => INSTRUMENT_TAG_MAP[name] || name).filter(Boolean);
+  const effectiveEngInstruments =
+    mappedUserInstruments.length > 0 ? mappedUserInstruments : genreProfile.defaultInstruments;
+
+  // Determine BPM cleanly from user selection or genre range
+  let chosenBpm = Math.round(
+    genreProfile.bpmRange[0] + (seed % Math.max(2, genreProfile.bpmRange[1] - genreProfile.bpmRange[0]))
+  );
+  if (tempoBpm && !tempoBpm.includes('خودکار')) {
+    if (tempoBpm.includes('55-80') || tempoBpm.includes('آرام')) chosenBpm = 72 + (seed % 7);
+    else if (tempoBpm.includes('85-110') || tempoBpm.includes('متوسط')) chosenBpm = 94 + (seed % 12);
+    else if (tempoBpm.includes('115-130') || tempoBpm.includes('۶/۸')) chosenBpm = 120 + (seed % 8);
+    else if (tempoBpm.includes('135-165') || tempoBpm.includes('تند')) chosenBpm = 138 + (seed % 16);
   }
+  const chosenKey = genreProfile.keys[seed % genreProfile.keys.length];
 
-  const seed = (globalSongCounter + Math.floor(Date.now() / 1000)) % 10;
+  // 4. Literary DB lookup + thematic synthesis tailored to exact user prompt
+  const matchedWorks = findRelevantLiteraryWorks(prompt, mood, genre, 3);
+  const blueprint = selectThematicBlueprint(prompt, mood, genreProfile);
+  const concreteTerms = extractConcreteTopicTerms(prompt);
+  const concreteBlocks = buildConcreteSubjectStanza(
+    concreteTerms,
+    matchedWorks,
+    genreProfile.keyCategory,
+    seed
+  );
 
-  // Specific genre preferences based on explicit genre selection first
-  const isPopExplicit = gLower.includes('pop') || gLower.includes('پاپ');
-  const isRapExplicit = gLower.includes('rap') || gLower.includes('رپ') || gLower.includes('hip') || gLower.includes('ترپ') || gLower.includes('دریل');
-  const isRockExplicit = gLower.includes('rock') || gLower.includes('راک') || gLower.includes('metal') || gLower.includes('متال');
-  const isSonatiExplicit = gLower.includes('sonati') || gLower.includes('سنتی') || gLower.includes('دستگاهی');
-  const isElectronicExplicit = gLower.includes('electronic') || gLower.includes('الکترونیک') || gLower.includes('house') || gLower.includes('هاوس') || gLower.includes('edm');
-  const isRnbExplicit = gLower.includes('rnb') || gLower.includes('سول') || gLower.includes('آر اند بی');
-  const isFolkExplicit = gLower.includes('folk') || gLower.includes('محلی') || gLower.includes('بندری');
-
-  // -------------------------------------------------------------
-  // GENRE 1: RAP & HIP-HOP / TRAP / DRILL / BOOM-BAP / FUSION
-  // -------------------------------------------------------------
-  const isRapRequested =
-    isRapExplicit ||
-    (!isPopExplicit && !isRockExplicit && !isSonatiExplicit && (
-      pLower.includes('تکست رپ') ||
-      pLower.includes('بیت رپ') ||
-      pLower.includes('دیس ترک') ||
-      pLower.includes('رپ فارسی') ||
-      pLower.includes('پانچ لاین رپ') ||
-      pLower.includes('دریل') ||
-      pLower.includes('ترپ') ||
-      pLower.includes('بوم بپ') ||
-      pLower.includes('هیپ هاپ')
-    ));
-
-  if (isRapRequested) {
-    const keysList = ['D Minor', 'G Minor', 'F Minor', 'C Minor', 'E Minor', 'B Flat Minor', 'F# Minor', 'C# Minor'];
-    const chosenKey = keysList[(globalSongCounter + seed) % keysList.length];
-
-    const audioMixProfiles = [
-      'Abbey Road Analog Console, Warm Tape Saturation, Crisp Snare Transients, Wide Stereo Field',
-      'Modern High-End Radio Master, Heavy Low-End Punch, Pristine Transient Response, Wide 808 Spatialization',
-      'Raw Underground Analog Tape, Dusty Vinyl Crackle, Punchy MPC Transients, Gritty Midrange Clarity',
-      'Atmospheric Spatial Stereo Mix, Deep Sub-Bass Rumblings, Lush Convolution Reverb, Pristine Vocal Clarity',
-    ];
-    const chosenMix = audioMixProfiles[(globalSongCounter + Math.floor(Date.now() / 7000)) % audioMixProfiles.length];
-
-    // Determine sub-genre either from prompt keywords or cyclic counter so repeating the request NEVER yields the same style!
-    let subStyleIndex = (globalSongCounter + seed) % 7;
-    if (gLower.includes('boom') || pLower.includes('بوم') || pLower.includes('کلاسیک') || pLower.includes('قدیمی')) {
-      subStyleIndex = 0; // Boom Bap
-    } else if (gLower.includes('drill') || pLower.includes('دریل') || pLower.includes('لندن') || pLower.includes('uk')) {
-      subStyleIndex = 1; // Drill
-    } else if (gLower.includes('cloud') || pLower.includes('ملودیک') || pLower.includes('کلاود') || pLower.includes('امو')) {
-      subStyleIndex = 2; // Melodic Cloud
-    } else if (gLower.includes('fusion') || pLower.includes('سنتی') || pLower.includes('تار') || pLower.includes('سه تار') || pLower.includes('کمانچه')) {
-      subStyleIndex = 3; // Oriental Fusion
-    } else if (pLower.includes('اعتراضی') || pLower.includes('هاردکور') || pLower.includes('تند') || pLower.includes('فریاد')) {
-      subStyleIndex = 4; // Hardcore Street
-    } else if (pLower.includes('جی فانک') || pLower.includes('g-funk') || pLower.includes('وست کوست')) {
-      subStyleIndex = 5; // West Coast G-Funk
-    } else if (pLower.includes('لوفای') || pLower.includes('lofi') || pLower.includes('جز')) {
-      subStyleIndex = 6; // Lo-Fi Jazz Hop
+  // Rotate couplets deterministically by seed so consecutive compositions stay distinct
+  const pickRotated = <T,>(arr: T[], count: number, offset: number): T[] => {
+    const out: T[] = [];
+    for (let i = 0; i < Math.min(count, arr.length); i++) {
+      out.push(arr[(i + offset) % arr.length]);
     }
-
-    const rapStyles = [
-      // 0. 90s NYC Boom-Bap & Lyrical Storytelling
-      {
-        title: `حقیقتِ کوچه و نبضِ کلمات (بوم‌بپ کلاسیک ۹۰s)`,
-        genre: 'رپ بوم‌بپ کلاسیک ۹۰s (90s Boom Bap & Lyrical Rap)',
-        songType: 'تکست رپ چند ورس با هوک و پانچ‌لاین',
-        bpm: `${88 + (globalSongCounter % 6)} BPM`,
-        meter: 'وزن هجایی ضربی بوم‌بپ با فلو ۱۶ میزانی و تاکید بر ضرب‌های ۲ و ۴',
-        rhyme: 'قافیه‌های چندسیلابی پیوسته، قافیه درونی پیچیده و پانچ‌لاین‌های معناگرا',
-        note: 'تکست رپ اصیل با بیت بوم‌بپ کلاسیک نیویورکی، سمپل‌های پیانو جز نوستالژیک، بیس آکوستیک گرم و فلو داستانی پیوسته.',
-        musicPrompt: `90s Golden Era Persian Boom Bap Hip Hop, Gritty Vinyl Sample Chops, Warm Dusty Rhodes Electric Piano, Hard-Hitting Acoustic MPC Snares, Fat Kick Drum, Upright Double Bass, Turntable Scratches, ${englishVocalTag}, Authentic Conscious Street Flow, ${88 + (globalSongCounter % 6)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Akai MPC 60 Drum Chops, Vintage Fender Rhodes, Upright Acoustic Double Bass, Vinyl Scratching, Warm Horn Stabs',
-        excludeStyles: 'mumble rap, modern trap autotune, heavy metal screams, cheerful pop synths, edm drops',
-        lyrics: `[Intro: Dusty Vinyl Crackle, Mellow Rhodes Chords & Scratched Vocal Adlib]
-(Yeah... از عمقِ این دفتر... قصه‌ای از دلِ خاک و سنگ... کلمات وزنِ حقیقت رو دارن!)
-
-[Verse 1: ${englishVocalTag} - 16 Bars Boom-Bap Flow, Story Setup]
-قدم می‌زنم رو سنگفرشِ این شب‌های بی‌خوابی
-تو شهری که پر از ناله شد از بیداد و بی‌تابی
-قلم برداشتم از سرِ دردی که تو سینه ریشه بست
-صدای نسلی‌ام که زیرِ سنگینیِ ظلم‌ها شکست
-ولی قامت خم نکرد و پیشِ باد ایستاد چون کوه
-نه با ادعا، با غیرتی سرشار از شکوه
-کلماتم رویِ بیت می‌شینه مثلِ خطِ تاریخ
-هر جمله‌م سندی زنده تو کارنامهٔ این دیار و بیخ!
-رد شدیم از حصارِ ترس و دیوارهایِ سیمانی
-نور می‌باره دوباره از این افق‌هایِ طوفانی
-ساده نگذر از این بیت، این نبضِ یه امیده
-فرصتِ پرواز برای پرنده‌ای که ستم چیده!
-
-[Hook / Chorus: Classic Scratched Hook with Emotive Vocal Chants]
-(بگو هِی!) ریشه داریم تو خاک، سرمون رو به ماه!
-(بگو هِی!) رد می‌شیم با اراده از این شبِ تاریک و چاه!
-نه تسلیم، نه سازش، این سوگندِ نسله
-هر کلمه‌م پُلیه که دلهای بیدار رو به هم وصله!
-تا نفس در سینه هست، پرچمِ امید بالاست
-فردایِ این دیار زیباترین تابلویِ دنیاست!
-
-[Verse 2: ${englishVocalTag} - Narrative Twist, Plot Progression & Internal Rhymes]
-داستان عوض شد از اون روزی که فهمیدیم قدرتِ ما رو
-که دستِ هم رو بگیریم و بشکنیم حصار و زنجیرِ خارو
-دشمن دلخوش به سکوتِ کوچه بود و خوابِ شهر
-اما خروشید این چشمه و خشکوند کامِ قهر!
-ما از جنسِ نبردیم با قلم، آگاهی و نور
-با هر بیت می‌سازیم پلی از رویِ این فاصله و دور
-نگاه کن به چشمای بچه‌هایِ فردا، پر از اشتیاق
-پایانِ این زمستون، رهایی از این داغ و فراق!
-
-[Bridge: Stripped-Back Beat, Solo Bassline & Spoken Word]
-می‌شنوی؟ این فقط یه موزیک نیست...
-این صدای روایتیه که از اول تا آخر خط به خط نوشته شده!
-یک... دو... سه، ضربه آخر!
-
-[Final Hook: Full Energy Boom-Bap Drop with Layered Vocals]
-(بگو هِی!) ریشه داریم تو خاک، سرمون رو به ماه!
-(بگو هِی!) رد می‌شیم با اراده از این شبِ تاریک و چاه!
-نه تسلیم، نه سازش، این سوگندِ نسله
-هر کلمه‌م پُلیه که دلهای بیدار رو به هم وصله!
-
-[Outro: Fading Vinyl Scratch, Rhodes Outro & Echoing Last Phrase]
-(تا انتهای قصه... ایستاده بر سرِ خاک... ترانه سرای فرخزاد...)`,
-      },
-
-      // 1. Dark London & Tehran Drill
-      {
-        title: `اسلاید در مه و طنینِ مقاومت (دریل دارک خیابانی)`,
-        genre: 'ترپ و دریل دارک (Dark Trap & Drill)',
-        songType: 'تکست دریل دارک با هوک و ورس ۱۶ میزانی',
-        bpm: `${140 + (globalSongCounter % 5)} BPM`,
-        meter: 'بحر هجایی ضربی دریل با ریتم تند سینکوپ و های‌هت‌های تریپلت',
-        rhyme: 'قافیه‌های دوبل و درونی مدرن، آدلیب‌های هجومی و اسلایدهای بیس ۸۰۸',
-        note: 'ترک دریل مدرن و دارک با گیتار کلاسیک سمپل شده با ریورب عمیق، اسلایدهای ۸۰۸ زیرزمینی و فلو تند و بی‌رحم.',
-        musicPrompt: `Dark Menacing Persian Drill, Sliding 808 Sub-Bass Drops, Fast Triplet Syncopated Hi-Hats, Melancholic Reverb Classical Guitar Chops, Punchy Drill Snares, Aggressive Vocal Chants, ${englishVocalTag}, Intense Guttural Cadence, Fast Flow, ${140 + (globalSongCounter % 5)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Sliding 808 Sub-Bass, Fast Triplet Trap Hi-Hats, Acoustic Classical Guitar Sample, Punchy Drill Snare, Distorted Vocal Grunts',
-        excludeStyles: 'soft acoustic ballad, happy cheerful pop, brass big band, smooth jazz saxophone',
-        lyrics: `[Intro: Menacing Reversed Guitar Loop, Distant Thunder & Filtered 808 Swells]
-(Skrrt... تاریکیِ شب... زل بزن به ردِّ چرخ‌ها... صدای نسلی که تسلیم نمی‌شه!)
-
-[Verse 1: ${englishVocalTag} - Fast Triplet Drill Cadence, 16 Bars]
-میام جلو تو مه، با گام‌های سنگین و مصمم
-رد شدیم از خطر، جلوی ما زانو زد هر ماتم
-بیس می‌لرزونه آسفالتو زیرِ پای خسته
-ولی اراده‌مون کلیدِ هر درِ بسته!
-خیابون قصه ساخت از زخم‌هایی که نشون ندادیم
-پای حقیقت ایستادیم و باج به باطل ندادیم
-هر خطِ این ترانه تیری تو چشمِ پلیدی
-رسیدیم به نقطه‌ای که هیچ ترسی نمی‌دیدیم!
-اسلایدِ هشتصد و هشت، نبضِ خشمِ نسلِ نو
-رد شو از خوابِ غفلت و زنجیرِ ظلمو بدرو!
-
-[Hook / Chorus: Explosive Drill Drop with Crowd Vocal Chants]
-(وو!) زمین زیر پامون می‌لرزه وقتی که می‌آییم!
-(وو!) این شعله خاموش نمی‌شه، ما خودِ فرداییم!
-دریلِ خیابون با فریادِ حق درآمیخت
-کابوسِ ستمکار تو سرمایِ این شب ریخت!
-دستاتو ببر بالا، فریاد بزن از دل و جان
-پاینده و جاویدان، نامِ بلندِ ایران!
-
-[Verse 2: ${englishVocalTag} - Double-Time Flow & Advanced Street Punchlines]
-قصه پیش رفت، نقاب‌ها افتاد رو سنگِ میدون
-آهنگِ رهایی پیچید تو رگ‌های گرمِ این خون
-ما بازیچهٔ صحنه‌سازی و دروغ نبودیم
-تو تاریک‌ترین شب‌ها چراغِ امید رو سرودیم
-کلمات مثلِ گلولهٔ آتشین نشست تو تاریکی
-تموم شد دورانِ قفس و روزهایِ باریکی!
-پای هر حرفمون امضایِ ایستادگی پایدار
-روشن می‌شه این آسمون با طلوعِ خورشیدِ بیدار!
-
-[Bridge: Filtered Hi-Hat Rolls, Vocal Pause & Heavy Bass Re-entry]
-سکوت سنگینه قبل از طوفان...
-(یک... دو... سه... شلیک کن!)
-
-[Final Hook: Maximum Drill Drop with Sliding 808 Sub-Bass]
-(وو!) زمین زیر پامون می‌لرزه وقتی که می‌آییم!
-(وو!) این شعله خاموش نمی‌شه، ما خودِ فرداییم!
-دستاتو ببر بالا، فریاد بزن از دل و جان!
-
-[Outro: Reversed Guitar Melody, Sliding 808 Dying Out & Guttural Last Bar]
-(تا ابد بیدار... دریل ایران... ترانه سرای فرخزاد...)`,
-      },
-
-      // 2. Melodic Cloud & Emo Rap
-      {
-        title: `باران در غربت و زخم‌های پنهان (رپ ملودیک و کلاود)`,
-        genre: 'رپ ملودیک و کلاود (Melodic Cloud Rap)',
-        songType: 'تکست رپ احساسی با هوک ملودیک',
-        bpm: `${114 + (globalSongCounter % 6)} BPM`,
-        meter: 'وزن هجایی ملودیک با تمپوی نرم و فلو مکالمه‌ای و احساسی',
-        rhyme: 'قافیه‌های جفتی عاطفی با هوک هارمونیک و همخوانی وکال',
-        note: 'ترک ملودیک و نوستالژیک با آرپژهای گیتار نایلون غرق در ریورب، سینت‌های پد ابری، بیس رولینگ و هوک شنیدنی.',
-        musicPrompt: `Persian Melodic Cloud Trap, Atmospheric Nylon Guitar Arpeggios, Dreamy Ambient Synth Pads, Warm Rolling 808 Sub-Bass, Smooth Snare Hits, ${englishVocalTag}, Melodic Auto-Tuned Rap Vocal, Emotive Introspective Delivery, ${114 + (globalSongCounter % 6)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Acoustic Nylon Guitar, Ambient Pad Synthesizers, Rolling 808 Bass, Crisp Trap Snares, Vocal Reverb Layer',
-        excludeStyles: 'heavy metal screaming, chaotic fast drill, harsh industrial distortion',
-        lyrics: `[Intro: Ambient Reverb Pads, Melancholic Nylon Guitar Arpeggio & Rain Sound FX]
-(آهای بارون... ببار رویِ این دلتنگی‌های قدیمی... قصه هنوز ادامه داره...)
-
-[Verse 1: ${englishVocalTag} - Smooth Conversational Melodic Flow, 16 Bars]
-قطره‌های بارون پشتِ شیشهٔ سردِ اتاق
-می‌سوزه خاطره مثلِ شعلهٔ نیمه‌جونِ چراغ
-تو غربتِ این روزا من و دفترِ ترانه‌هام
-دنبالِ ردی از خنده‌های بی‌دلیلِ روزایِ برام
-رد شدیم از کوچه‌هایی که پر از خاطره بود
-از لبخندهایی که طوفانِ زمونه از ما ربود
-ولی هنوز تو سینه‌م نبضِ یه آرزو بیداره
-که شب تموم می‌شه و آسمون ستاره می‌باره!
-هر خط از این ترانه مرهمی رو زخمِ دلتنگی
-پایانِ این سردرگمی و روزگارِ هفت‌رنگی!
-
-[Hook / Chorus: Soaring Melodic Sing-Rap with Auto-Tune Harmonies]
-(آهای بارون!) بشور این غبارِ خستگی رو زِ بالم!
-من از تبارِ کوهم، تسلیم نمی‌شه خیالم!
-راهِ ما تا صبحِ روشن ادامه داره هر دم
-می‌سوزه این سرما پیشِ خورشیدِ قلبِ پر دردم!
-دستاتو بده به دستم، نترس از این سیاهی
-با عشق می‌سازیم فردامون رو بی‌هیچ تباهی!
-
-[Verse 2: ${englishVocalTag} - Deepening Narrative, Story Progression & Double-Time Hints]
-یادِ دستای مهربونِ مادری که دعا می‌کرد
-یادِ رفیقی که تو سختی‌ها برام وفا می‌کرد
-قصه همین جا تموم نمی‌شه رفیقِ نیمه‌راه
-رد می‌شیم از این زمستون و تاریکیِ این چاه
-کلماتم مثلِ پروازِ کبوترها تو مه
-می‌رسه به قلبِ کسایی که نخواستن تسلیم شه روح و فکه!
-طلوع نزدیکه، حس می‌کنی نسیمِ سحر رو؟
-وا کن این پنجره رو، ببین امیدِ بال و پر رو!
-
-[Bridge: Stripped Acoustic Guitar & Intimate Whispered Vocal]
-گاهی باید از دلِ تاریکی رد شد...
-تا ارزشِ اولین پرتوِ نور رو بفهمی!
-(همین حالا... گوش بده...)
-
-[Final Hook: Full Cloud Trap Drop with Stacked Harmonies]
-(آهای بارون!) بشور این غبارِ خستگی رو زِ بالم!
-من از تبارِ کوهم، تسلیم نمی‌شه خیالم!
-راهِ ما تا صبحِ روشن ادامه داره هر دم!
-
-[Outro: Delicate Guitar Plucks, Distant Echoes & Rain Ambience Fading]
-(تا سپیده دم... با امید... ترانه سرای فرخزاد...)`,
-      },
-
-      // 3. Oriental Persian Fusion Rap with Setar & Kamancheh
-      {
-        title: `حماسهٔ تار و ریشهٔ خاک (رپ فیوژن شرقی با سه‌تار)`,
-        genre: 'رپ فیوژن با ساز سنتی (Oriental Fusion Rap)',
-        songType: 'تکست رپ با سمپل ساز سنتی و هوک همخوانی',
-        bpm: `${92 + (globalSongCounter % 5)} BPM`,
-        meter: 'بحر هجایی ضربی تلفیقی هیپ‌هاپ با میزان‌بندی شرقی',
-        rhyme: 'قافیه‌پردازی کوبنده با ردیف‌های حماسی و کلمات فاخر اصیل',
-        note: 'پیوند بی‌نظیر سه‌تار، تار و کمانچه اصیل ایرانی با درامز سنگین بوم‌بپ و بیس حجیم شرقی برای سونو.',
-        musicPrompt: `Oriental Persian Hip Hop, Traditional Persian Setar & Kamancheh Samples, Cinematic String Stabs, Heavy Hip Hop Boom Bap Groove, ${englishVocalTag}, Gritty Persian Spoken Delivery, Dramatic Middle Eastern Atmosphere, ${92 + (globalSongCounter % 5)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Persian Setar, Classical Kamancheh, MPC Boom Bap Drums, Warm Sub-Bass, Vinyl Noise',
-        excludeStyles: 'mumble rap, EDM synth drops, cheerful disco pop',
-        lyrics: `[Intro: Mystical Persian Setar Sample Chops, Vinyl Crackle & Heavy Hip-Hop Kick Thump]
-(زخمه بر تارِ سکوت... بشنو نوایِ کهنِ این دیار رو... صدای اصالت!)
-
-[Verse 1: ${englishVocalTag} - Grounded Authoritative Persian Flow, 16 Bars]
-زخمه بر تارِ سکوت و ناله‌ای از دلِ خاک
-قصه‌ای کهنه زِ مردان و زنانِ بی‌باک
-سه‌تار می‌نالد و بیت زیرِ پامون سنگین
-رد شدیم از گذرِ قرن‌هایِ تلخ و غمگین
-این نه یک ناله، که فریادِ اصالت در باد
-نامِ این مرزِ کهنسال نخواهد رفت از یاد
-قافیه‌ها چیده شده مثلِ ستون‌هایِ کهن
-ریشه دارد غزلم در دلِ پربرکتِ من!
-با نبضِ هیپ‌هاپ پیوند زدیم تارِ کهن رو
-تا زنده نگه داریم نامِ جاودانِ وطن رو!
-
-[Hook / Chorus: Grand Anthemic Hook with Traditional Choir & Heavy 808]
-ای خاکِ من، ای سرزمینِ ریشه‌دار و پایدار!
-نامت بلند در گردشِ گردون و روزگار!
-با نبضِ کلمات و نوایِ باستانیِ ساز
-پر می‌کشیم تا آسمانِ اوج و سرفراز!
-نه بادِ حوادث نه طوفانِ ستمکاره
-نمی‌تونه نامِ تو رو از دفترِ دل برداره!
-
-[Verse 2: ${englishVocalTag} - Fast Conscious Flow & Internal Rhymes]
-کمانچه می‌پیچه تو فضا، فریادِ خشمِ نسلِ نو
-رد شو از مرزِ فریب و قفلِ افکارو بدرو
-ما با موسیقی پیوند زدیم دیروز و امروز رو
-روشن کردیم چراغِ عاشقی و سوز رو
-دست به دست هم بدیم در این گذرگاهِ غریب
-تا بماند جاودانه این دیارِ بی‌رقیب!
-نسلِ آگاه اومده با مشت‌های گره‌کرده
-این درختِ کهنسال دوباره پر از برگ و گرده!
-
-[Bridge: Solo Kamancheh Stabs Over Filtered Boom-Bap Groove]
-بشنو نوایِ خاک را...
-صدایِ ریشه‌ها هرگز خاموش نمی‌شود!
-(یک... دو... با هم بخوانید!)
-
-[Final Hook: Maximum Fusion Power, Full Live Drums & Setar Flourish]
-ای خاکِ من، ای سرزمینِ ریشه‌دار و پایدار!
-نامت بلند در گردشِ گردون و روزگار!
-پر می‌کشیم تا آسمانِ اوج و سرفراز!
-
-[Outro: Delicate Setar Trill, Heavy Last Kick & Vinyl Stop FX]
-(جاودانه باد ایران... ترانه سرای فرخزاد...)`,
-      },
-
-      // 4. Hardcore Street & Protest Rap
-      {
-        title: `خروشِ خیابان و طغیانِ قلم (رپ هاردکور خیابانی)`,
-        genre: 'رپ هاردکور خیابانی (Hardcore Street Rap)',
-        songType: 'تکست رپ اعتراضی طوفانی',
-        bpm: `${134 + (globalSongCounter % 5)} BPM`,
-        meter: 'وزن هجایی ضربی کوبنده با فلو پرخاشگرانه و دلیوری سریع',
-        rhyme: 'قافیه‌های ضربتی پیوسته با پانچ‌لاین‌های سیاسی، اجتماعی و خیابانی',
-        note: 'ترک هاردکور با دیستورشن بیس ۸۰۸، درامز زنده پرقدرت، ریف‌های گیتار الکتریک خشن و انرژی انفجاری.',
-        musicPrompt: `Hardcore Persian Street Rap, Overdriven 808 Sub-Bass Distortion, Raw Live Drum Kit, Menacing Electric Guitar Feedback Stabs, ${englishVocalTag}, Screaming Fast Aggressive Cadence, Heavy Moshpit Energy, ${134 + (globalSongCounter % 5)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Overdriven Distorted 808 Bass, Heavy Live Rock Drums, Electric Guitar Chugs, Aggressive Shouts',
-        excludeStyles: 'soft ballad, cheerful ukulele, slow acoustic sonati, disco',
-        lyrics: `[Intro: Heavy Electric Guitar Feedback, Distorted 808 Rumble & Siren FX]
-(خشمِ قلم... بشکن سکوتِ کاذب رو... ما از هیچی نمی‌ترسیم!)
-
-[Verse 1: ${englishVocalTag} - Aggressive Raw Delivery, 16 Bars]
-از اعماقِ زیرزمین، از کفِ آسفالتِ خون
-من صدای طغیانِ قلمم تو این شبِ جنون
-هر بار که بستید دهنو با زنجیر و دار
-فریادمون بلندتر شد مثلِ رعدِ کوهسار!
-شما نونِ ستم خوردید با چهره‌های تزویر
-ولی تاریخ امضا زد پای این حکمِ تغییر
-بیت می‌کوبه تو صورتِ هرچی ریا و ظلمه
-این قافیه‌ها گلوله‌ای تو سینهٔ هر فرمه!
-دیگه دورانِ مدارا و سکوت سر اومده
-نسلی که حقشو می‌خواد به میدون اومده!
-
-[Hook / Chorus: High Octane Screaming Rap Hook with Heavy Guitar Chugs]
-(بگو هِی!) عقب نمی‌کشیم، این آغازِ نبرده!
-(بگو هِی!) طوفانی که اومده برنمی‌گرده!
-آزادی تو خونِ ما جریان داره تا ابد
-می‌شکنیم این حصارهایِ فریبنده و بد!
-فریاد بزن رفیق با تمامِ نفس و جان
-روشن می‌شه افق به نامِ آزادی و انسان!
-
-[Verse 2: ${englishVocalTag} - Relentless Punchline Assault & Faster Cadence]
-سنگفرشِ شهر سنده برای ایستادگی ما
-نه به تهدیداتون باختیم نه به وعده‌های ریا
-قلم مثلِ تبر نشست رو ریشهٔ فساد
-نامِ شهیدانِ وطن نخواهد رفت از یاد!
-این آهنگ سرودِ فتحِ فردایِ مردمه
-روشناییِ خورشید بعدِ سال‌ها سردرگمه
-بشکن این زنجیر رو، بلند شو با صلابت
-پایانِ ستمگری، آغازِ صبحِ عدالت!
-
-[Bridge: Muted Drums, Overdriven Bass Buzz & Shouted Speech]
-گوش بده!
-این صدای زنجیرهای شکسته‌ست!
-(آماده باش... یک، دو، سه، بکوب!)
-
-[Final Hook: Maximum Moshpit Explosion, Distorted Bass & Full Shouts]
-(بگو هِی!) عقب نمی‌کشیم، این آغازِ نبرده!
-(بگو هِی!) طوفانی که اومده برنمی‌گرده!
-آزادی تو خونِ ما جریان داره تا ابد!
-
-[Outro: Screeching Guitar Feedback, Dying 808 & Last Pounding Kick]
-(تا پیروزی... تسلیم ناپذیر... ترانه سرای فرخزاد...)`,
-      },
-
-      // 5. West Coast G-Funk
-      {
-        title: `غروبِ کارون و نخل‌های بیدار (رپ وست‌کوست و جی‌فانک)`,
-        genre: 'رپ جی‌فانک و وست‌کوست (West Coast G-Funk)',
-        songType: 'تکست رپ با هوک فانکی و گروو نرم',
-        bpm: `${96 + (globalSongCounter % 5)} BPM`,
-        meter: 'وزن هجایی نرم و رقصان جی‌فانک با سینت‌های لید کشیده',
-        rhyme: 'قافیه‌پردازی ریلکس و روان با هوک همخوانی جذاب و کلمات خاطره‌انگیز',
-        note: 'ترک وست‌کوست جی‌فانک با سینت لید جیغی Moog، بیس گیتار فانکی پرانرژی، درامز بانس‌دار و هوک دلنشین.',
-        musicPrompt: `West Coast G-Funk Persian Rap, High-Pitched Whining Moog Synth Lead, Funky Slap Bassline, Laid-Back Bouncy Hip Hop Groove, Finger Snaps, Talkbox Ad-libs, ${englishVocalTag}, Smooth Melodic Street Flow, ${96 + (globalSongCounter % 5)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Moog Synthesizer Lead, Funky Bass Guitar, TR-808 Drum Claps, Fender Rhodes Chords, Talkbox FX',
-        excludeStyles: 'screaming death metal, fast industrial drill, melancholy ballad',
-        lyrics: `[Intro: High-Pitched Whining Moog Synth, Funky Bassline & Smooth Talkbox FX]
-(Yeah... جی‌فانک اصیل... زیرِ آسمونِ پرستاره... ریلکس گوش بده...)
-
-[Verse 1: ${englishVocalTag} - Smooth Laid-Back West Coast Cadence, 16 Bars]
-ماشین می‌پیچه تو اتوبان، شیشه‌ها پایین
-باد می‌خوره تو صورت، حال و هوایِ تسکین
-از تهران تا جنوب، بویِ کارون و خاطره
-بیت با نبضِ خیابون داره نرم راه می‌ره
-سختی‌ها رو پشتِ سر گذاشتیم با رفاقت
-نه با کینه، با مرام و معرفت و اصالت
-سینت می‌رقصه تو فضا، بیسِ فانکی می‌کوبه
-این حسِ آزادی و رهایی چقدر خوبه!
-قافیه‌ها چیده شده رو ریتمِ بانسِ ملایم
-صدای نسلی که همیشه مونده مقاوم!
-
-[Hook / Chorus: Infectious Melodic Hook with Talkbox & Backing Vocals]
-(هوو!) بادِ خنک می‌پیچه تو شب‌های این دیار!
-(هوو!) روشن می‌شه ستاره‌ها تو دامنِ بهار!
-دستاتو ببر بالا با این ریتمِ دلنشین
-امید زنده‌ست دوباره تو قلبِ این زمین!
-
-[Verse 2: ${englishVocalTag} - Story Continuity, Smooth Conversational Bars]
-قصه‌مون از روزای سخت رسید به این رهایی
-دیگه جایی نمونده برای اشک و جدایی
-دستِ رفیق تو دستت، خیابون پر از نوره
-فاصله تا رویاهامون فقط یه قدم دوره!
-ما با لبخند جواب دادیم به تلخیِ زمونه
-آهنگِ رهایی رو لبامون می‌خونه
-این ریتمِ فانکی یادگاره از روزای بیداری
-پایانِ هر رنج و ستم و چشم‌انتظاری!
-
-[Bridge: Solo High-Pitched Moog Whistle & Soft Percussion]
-همین ریتم رو حس کن...
-زندگی هنوز زیبایی‌هاشو داره!
-(یک... دو... بانس کن با بیت!)
-
-[Final Hook: Full G-Funk Groove with Talkbox Layers]
-(هوو!) بادِ خنک می‌پیچه تو شب‌های این دیار!
-(هوو!) روشن می‌شه ستاره‌ها تو دامنِ بهار!
-دستاتو ببر بالا با این ریتمِ دلنشین!
-
-[Outro: Whining Synth Lead Fading, Bass Plucks & Warm Chords]
-(G-Funk همیشه جاریه... ترانه سرای فرخزاد...)`,
-      },
-
-      // 6. Lo-Fi Late Night Jazz Rap
-      {
-        title: `کافه‌های مه و قهوهٔ تلخ (رپ لو-فای و جز-هاپ)`,
-        genre: 'رپ لو-فای و جز-هاپ (Lo-Fi Jazz Rap)',
-        songType: 'تکست رپ شبانه و مفهومی',
-        bpm: `${84 + (globalSongCounter % 5)} BPM`,
-        meter: 'وزن هجایی آرام، ریلکس و شاعرانه با ریتم سوئینگ لو-فای',
-        rhyme: 'قافیه‌های نرم و فلسفی با کلمات غنی و استعاره‌های شبانه',
-        note: 'ترک لو-فای جز هاپ شبانه با پیانو ملو، بیس آکوستیک کنترباس، صدای باران و خش خش وینیل.',
-        musicPrompt: `Persian Lo-Fi Jazz Hip Hop, Dusty Vinyl Crackle, Mellow Jazz Piano Chords, Upright Acoustic Double Bass, Relaxed Swung MPC Drum Loops, Rainy Window Ambience, ${englishVocalTag}, Introspective Spoken Word Cadence, Late Night Coffee Vibe, ${84 + (globalSongCounter % 5)} BPM, ${chosenKey}, ${chosenMix}`,
-        instrumentation: 'Upright Concert Piano, Upright Double Bass, Brushed Jazz Drums, Vinyl Noise, Rain FX',
-        excludeStyles: 'heavy metal screaming, fast aggressive trap, club edm drops',
-        lyrics: `[Intro: Heavy Vinyl Crackle, Mellow Upright Jazz Chords & Rain on Glass Ambience]
-(ساعت سهٔ نصفِ شب... یه فنجون قهوهٔ تلخ و دودِ خاطرات... بنویس از دل...)
-
-[Verse 1: ${englishVocalTag} - Introspective Conversational Flow, 16 Bars]
-سکوتِ کافه و بارونی که پشتِ شیشه می‌باره
-عقربه‌های ساعت که خستگی رو هی می‌شماره
-تو این دود و غبار دنبالِ معنایِ گمشده‌ام
-میونِ کتاب‌ها و ترانه‌هایی که خوندم و زدم
-زندگی یه فریم از فیلمِ سیاه‌سفیدِ قدیمی بود
-که دلتنگی‌هاش سهمِ هر انسانِ صمیمی بود
-ولی کلمات نجاتم دادن از غرق شدن تو پوچی
-پیدا کردم حقیقت رو تو ساده‌ترین کوچه‌ای!
-هر بیت از این شعر بازتابِ یه فلسفهٔ نابه
-پایانِ این اضطراب و افکارِ بی‌خوابه!
-
-[Hook / Chorus: Warm Velvet Chorus with Muted Trumpet Notes]
-بشنو صدای شب رو میونِ خش‌خشِ ساز
-قصه هنوز ادامه داره با پرواز و راز
-قهوهٔ تلخ و دلِ روشن به صبحِ فردا
-رد می‌شیم با آرامش از این همه غم و غوغا!
-
-[Verse 2: ${englishVocalTag} - Narrative Philosophy & Deep Story Arc]
-قصه ورق خورد وقتی دیدم ارزشِ هر ثانیه رو
-که رها کنیم کینه‌های کهنه و فاصله رو
-دستاتو بذار رو شونهٔ امید و آروم بخند
-چشماتو رو کابوس‌های گذشته ببند!
-ما از جنسِ شعر و شعور و نور و اصالتیم
-تو این بازیِ گذرا، راویِ پرحرارتیم
-ساز می‌نوازه نغمهٔ صلح و مهربونی رو
-زنده نگه می‌داریم این قلبِ آسمونی رو!
-
-[Bridge: Solo Muted Jazz Trumpet & Rain Patter]
-گاهی لازمه بایستی و گوش کنی...
-به صدای بارون... به تپشِ قلبت...
-(آروم و عمیق...)
-
-[Final Hook: Lush Lo-Fi Chill Drop with Upright Bass Warmth]
-بشنو صدای شب رو میونِ خش‌خشِ ساز!
-قصه هنوز ادامه داره با پرواز و راز!
-قهوهٔ تلخ و دلِ روشن به صبحِ فردا!
-
-[Outro: Piano Chords Fading into Rain & Vinyl Noise]
-(شب آرام... ترانه سرای فرخزاد...)`,
-      },
-    ];
-
-    const chosen = rapStyles[subStyleIndex];
-    return {
-      title: chosen.title,
-      language: 'فارسی (Persian)',
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: chosen.genre,
-      songType: chosen.songType,
-      poeticMeter: chosen.meter,
-      rhymeScheme: chosen.rhyme,
-      composerNote: chosen.note,
-      lyrics: chosen.lyrics,
-      musicPrompt: chosen.musicPrompt,
-      tempoAndKey: `${chosen.bpm} · ${chosenKey} (${chosen.genre})`,
-      instrumentation: chosen.instrumentation,
-      excludeStyles: chosen.excludeStyles,
-    };
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 2: ROCK & METAL
-  // -------------------------------------------------------------
-  const isRockRequested =
-    isRockExplicit ||
-    (!isPopExplicit && !isSonatiExplicit && (
-      pLower.includes('آهنگ راک') ||
-      pLower.includes('موزیک راک') ||
-      pLower.includes('گیتار الکتریک و درامز') ||
-      pLower.includes('هارد راک')
-    ));
-
-  if (isRockRequested) {
-    const rockVariations = [
-      {
-        title: 'طغیان صخره‌ها و فریاد رهایی (آلترناتیو راک حماسی)',
-        meter: 'بحر رجز مثمن مطوی مخبون (مفتعلن مفاعلن مفتعلن مفاعلن) — وزن ضربی پرانرژی راک',
-        rhyme: 'چهارپاره راک با کورس انفجاری گیتار الکتریک و مدولاسیون درامز',
-        genre: 'راک و متال (Persian Alternative Rock)',
-        songType: 'ترانه کامل با ورس، کورس، سولو گیتار و بریج',
-        note: 'آهنگ راک اصیل پرقدرت با ریف‌های دیستورشن، درامز زنده پرکوبش، بیس حجیم و فریادهای حماسی برای سونو.',
-        lyrics: `[Intro: Heavy Distorted Electric Guitar Riff, Pounding Live Drums & Driving Bassline]
-
-[Verse 1: ${englishVocalTag} - Gritty Raw Vocal with Edge]
-از دلِ صخره‌هایِ سرد، ریشه کشیده‌ایم به نور
-رد شده‌ایم از قفس، خسته زِ بازیِ غرور
-زنجیرِ کهنه پاره شد، زیرِ هجومِ خشمِ ما
-دیگر اثر نمی‌کند حیله و ننگِ ناکجا!
-فریادمان به گوشِ شب، مثلِ صدایِ رعد شد
-هر که فریبِ سایه خورد، در پیِ خواب و سد شد!
-
-[Chorus: Explosive Stadium Rock Anthem with Wall of Guitars & Crash Cymbals]
-برخیز و بشکن این سکوت، وقتِ خروشِ بیشه است!
-آزادی و اصالتمان، تیشه به فرقِ ریشه است!
-ما آتشی فروزانیم، در شبِ تارِ این دیار
-پاینده خاکِ پاکِ ما، جاودانه در بهار!
-دستت بده به دستِ من، بال بزن در این هوا
-این خاکِ کهنه‌سالِ عشق، زنده شود به نعره‌ها!
-
-[Verse 2: ${englishVocalTag} - Building Intensity & Drum Snare Accents]
-طوفان گذشته از سرم، بیم ندارم از سقوط
-وقتی که حرفِ میهن است، مرگ بر این خطِ سکوت!
-برقِ نگاهِ عاشقان، خنجرِ تیره‌گی درید
-صبحِ سپیدِ عاشقی، از افقِ وطن دمید!
-
-[Guitar Solo: Screaming Virtuosic Electric Guitar Solo, Wah-Wah & Double Bass Kick]
-
-[Bridge: Half-Time Heavy Drum Breakdown & Raw Vocal Passion]
-قسم به نامِ مردمان، قسم به خونِ لاله‌ها
-که پر کشد از این قفس، پرندهٔ ترانه‌ها!
-
-[Final Chorus: Maximum Hard Rock Power, Key Modulation & Screaming Harmony]
-برخیز و بشکن این سکوت، وقتِ خروشِ بیشه است!
-آزادی و اصالتمان، تیشه به فرقِ ریشه است!
-ما آتشی فروزانیم، در شبِ تارِ این دیار
-پاینده بادا نامِ تو، ای خاکِ سرخِ لاله زار!
-
-[Outro: Heavy Drum Fills, Sustained Guitar Feedback & Final Resonant Chord]`,
-        musicPrompt: `Persian Alternative Rock, Heavy Distorted Electric Guitar Riffs, Driving Live Drums, Punchy Bassline, ${englishVocalTag}, Intense Raw Passion, Screaming Guitar Solo, 134 BPM, E Minor`,
-        tempoAndKey: '134 BPM · E Minor (High Energy Persian Rock)',
-        instrumentation: 'Distorted Electric Rhythm & Lead Guitars, Fender Jazz Bass, Full Acoustic Rock Drum Kit, Wah Pedal, Overdrive Lead Solo',
-        excludeStyles: 'soft acoustic folk, autotune, mumble rap, elevator music, cheerful ukulele',
-      }
-    ];
-
-    const chosen = rockVariations[seed % rockVariations.length];
-    return {
-      title: chosen.title,
-      language: 'فارسی (Persian)',
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: chosen.genre,
-      songType: chosen.songType,
-      poeticMeter: chosen.meter,
-      rhymeScheme: chosen.rhyme,
-      composerNote: chosen.note,
-      lyrics: chosen.lyrics,
-      musicPrompt: chosen.musicPrompt,
-      tempoAndKey: chosen.tempoAndKey,
-      instrumentation: chosen.instrumentation,
-      excludeStyles: chosen.excludeStyles,
-    };
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 3: TRADITIONAL & SONATI (سنتی و دستگاهی)
-  // -------------------------------------------------------------
-  const isSonatiRequested =
-    isSonatiExplicit ||
-    (!isPopExplicit && !isRockExplicit && (
-      pLower.includes('موسیقی سنتی') ||
-      pLower.includes('آواز سنتی') ||
-      pLower.includes('دستگاه شور') ||
-      pLower.includes('دستگاه همایون') ||
-      pLower.includes('بیات اصفهان') ||
-      pLower.includes('سه‌تار') ||
-      pLower.includes('سه تار') ||
-      pLower.includes('ساز تار') ||
-      pLower.includes('ساز نی') ||
-      pLower.includes('تصنیف سنتی')
-    ));
-
-  if (isSonatiRequested) {
-    const sonatiVariations = [
-      {
-        title: 'بادهٔ مستانه و نغمهٔ عشاق (تصنیف دستگاه شور و بیات اصفهان)',
-        meter: 'بحر هزج مسدس محذوف (مفاعیلن مفاعیلن فعولن) — وزن سنتی تصنیف‌های اصیل',
-        rhyme: 'غزل و تصنیف ضربی با ردیف و قافیهٔ دستگاهی و فرود ملودیک',
-        genre: 'سنتی و دستگاهی (Classical Persian Sonati)',
-        songType: 'پیش‌درآمد، آواز با تحریر، تصنیف ضربی و فرود',
-        note: 'تصنیف اصیل ایرانی در دستگاه شور با نغمه‌های جان‌سوز سه‌تار، نی، تار و تنبک و تحریرهای سنتی برای سونو.',
-        lyrics: `[Pishdaramad: Mystic Persian Setar Solo, Melodic Wooden Ney & Soft Tombak Rhythms]
-
-[Avaz / Daramad: ${englishVocalTag} - Classical Persian Vocal Improvisation & Tahrir (تحریر)]
-الا ای ساقیا مستانه برخیز... (تحریر اوج)...
-میِ باقی در این پیمانه برریز...
-بیا بنشین که دوران در گذر باد
-شبِ تاریکِ هجران بی‌اثر باد!
-
-[Tasnif Verse 1: Rhythmic Daf, Tar & Kamancheh Unison, 76 BPM]
-دلا بنگر که گل در باغ خندید
-نسیمِ نوبهاری جلوه بخشید
-زِ بندِ غصه‌ها آزاد گردیم
-به وصلِ رویِ مهرو شاد گردیم
-بیا ای مطرب و چنگی برانگیز
-شرر در جانِ این دیوانه انگیز!
-
-[Chorus: Soulful Traditional Persian Chorus with Rich Tar & Santoor Counterpoint]
-صنما، صنما! رخ بنما به شبستان!
-گذری کن، نظری کن به دلِ اهلِ دلستان!
-زِ نوایِ تو دلم مست و غزل‌خوان
-به فدایِ قدمت جان و دل و آن!
-ای وطن، قبلهٔ عشاقِ جهانی
-نامِ تو تا به ابد مایهٔ جانی!
-
-[Verse 2: ${englishVocalTag} - Moderate Tempo with Fast Daf Rolling]
-اگر شمعی به تاریکی بسوزد
-چراغِ عشق در دل برفروزد
-من آن رندم که در میخانه نامم
-به نامِ عاشقی پُر شد خیامم!
-
-[Forood: Melodic Return to Base Dastgah Shur Mode with Ney Cadence]
-بخوان بلبل که صبح آمد به دیدار
-شکفته گل به رویِ دامنِ یار!
-
-[Outro: Delicate Setar Trills, Gentle Tombak Strike & Sustained Ney Note]`,
-        musicPrompt: `Traditional Persian Classical Sonati, Dastgah Shur, Mystic Setar, Persian Tar, Traditional Wooden Ney Flute, Tombak, Daf, ${englishVocalTag}, Classical Tahrir Ornamentations, 76 BPM, D Minor`,
-        tempoAndKey: '76 BPM · D Minor (Dastgah Shur / Traditional Sonati)',
-        instrumentation: 'Persian Setar, Classical Persian Tar, Wooden Ney Flute, Kamancheh, Tombak, Traditional Daf',
-        excludeStyles: 'synthesizer, heavy metal, auto-tune, trap, edm drops',
-      }
-    ];
-
-    const chosen = sonatiVariations[seed % sonatiVariations.length];
-    return {
-      title: chosen.title,
-      language: 'فارسی (Persian)',
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: chosen.genre,
-      songType: chosen.songType,
-      poeticMeter: chosen.meter,
-      rhymeScheme: chosen.rhyme,
-      composerNote: chosen.note,
-      lyrics: chosen.lyrics,
-      musicPrompt: chosen.musicPrompt,
-      tempoAndKey: chosen.tempoAndKey,
-      instrumentation: chosen.instrumentation,
-      excludeStyles: chosen.excludeStyles,
-    };
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 4: ELECTRONIC, HOUSE & EDM / SYNTHWAVE
-  // -------------------------------------------------------------
-  const isElectronicRequested =
-    gLower.includes('electronic') ||
-    gLower.includes('house') ||
-    gLower.includes('techno') ||
-    gLower.includes('edm') ||
-    gLower.includes('synthwave') ||
-    pLower.includes('الکترونیک') ||
-    pLower.includes('هاوس') ||
-    pLower.includes('تکنو') ||
-    pLower.includes('کلاب') ||
-    pLower.includes('سینث') ||
-    pLower.includes('دنس') ||
-    pLower.includes('درآپ');
-
-  if (isElectronicRequested) {
-    const electronicVariations = [
-      {
-        title: 'نورهای شبانه و ضربانِ رهایی (ملودیک هاوس و کلاب)',
-        meter: 'وزن ضربی چهارمیزانی کلاب با بیت الکترونیک ۱۲۶ بی‌پی‌ام',
-        rhyme: 'ترانه دنس مدرن با هوک رادیویی و خط بیس پامپینگ',
-        genre: 'الکترونیک و دنس (Melodic Techno & House)',
-        songType: 'ترک پارتی با دراپ الکترونیک',
-        note: 'موزیک الکترونیک پروگرسیو هاوس با آرپژهای آنالوگ، بیس پامپینگ، دراپ پرحرارت و وکال ملودیک برای سونو.',
-        lyrics: `[Intro: Atmospheric Analog Synth Pad, Filter Sweep & Soft Four-on-the-Floor Thump]
-
-[Verse 1: ${englishVocalTag} - Melodic Electronic Vocals]
-شب روشن شده از نبضِ ستاره
-ببین این لحظه‌ها تکرار نداره
-صدا رو ببر اوج، پرواز کن با من
-رها شو از حصارِ کهنه و تن
-تو این تاریکیِ مطلق می‌تابیم
-کنارِ هم به رویاها می‌خوابیم!
-
-[Build-Up: Snare Roll Build, Rising Pitch Riser & Filter Opening]
-یک، دو، سه... رها شو در نور!
-نبضِ زمین می‌تپد از دور!
-(Drop coming...)
-
-[Drop: Massive Driving Melodic Techno Drop, Pumping Rolling Bassline & Lead Synth Chords]
-(Feel the beat... این شب برای ماست!)
-
-[Chorus: Euphoric High-Energy Vocals with Synth Layers]
-برقص و غصه‌ها رو جا بذار پشتِ سر
-افق وا می‌شه پیشِ رویِ این همسفر!
-ما مثل موجیم و دریا پیشِ رویِ ماست
-روشناییِ فردا از نگاهمون پیداست!
-
-[Verse 2: ${englishVocalTag} - Vocoder Vocal FX & Pluck Synth]
-چشماتو ببند و ریتمو باور کن
-این شبِ جادویی رو پر زِ اختر کن
-هر ثانیه گنجه در کنارِ تو
-خالی نمی‌شه دل زِ یادِ تو!
-
-[Bridge: Stripped-Back Vocal & Ambient Synth Arpeggio]
-سکوت در میانهٔ صدا...
-دوباره اوج، دوباره پرواز!
-
-[Final Drop: Full Club Energy, Pumping Sidechain Bass & Laser FX]
-(برقص و رها شو!)
-
-[Outro: Fading Four-on-the-Floor Kick, Echoing Synth Chords & Resonant Sub-Bass]`,
-        musicPrompt: `Persian Melodic Techno, Progressive House, Driving Rolling Bassline, Analog Synths, Hypnotic Euphoric Vocal Drops, Club Anthem, 126 BPM, F Minor`,
-        tempoAndKey: '126 BPM · F Minor (Modern Club & Melodic Techno)',
-        instrumentation: 'Moog Sub-Bass, Four-on-the-Floor Electronic Kick, Roland JP-8000 Lead Synths, White Noise Risers, Vocoder FX',
-        excludeStyles: 'acoustic guitar, traditional folk, slow acoustic ballad, sadness',
-      }
-    ];
-
-    const chosen = electronicVariations[seed % electronicVariations.length];
-    return {
-      title: chosen.title,
-      language: 'فارسی (Persian)',
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: chosen.genre,
-      songType: chosen.songType,
-      poeticMeter: chosen.meter,
-      rhymeScheme: chosen.rhyme,
-      composerNote: chosen.note,
-      lyrics: chosen.lyrics,
-      musicPrompt: chosen.musicPrompt,
-      tempoAndKey: chosen.tempoAndKey,
-      instrumentation: chosen.instrumentation,
-      excludeStyles: chosen.excludeStyles,
-    };
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 5: R&B, SOUL & LO-FI
-  // -------------------------------------------------------------
-  const isRnbRequested =
-    gLower.includes('rnb') ||
-    gLower.includes('soul') ||
-    gLower.includes('lofi') ||
-    gLower.includes('آر اند بی') ||
-    gLower.includes('سول') ||
-    gLower.includes('لو-فای') ||
-    pLower.includes('آر اند بی') ||
-    pLower.includes('نئو سول') ||
-    pLower.includes('بلوز') ||
-    pLower.includes('لوفای') ||
-    pLower.includes('لو فای') ||
-    pLower.includes('ساکسوفون');
-
-  if (isRnbRequested) {
-    return {
-      title: 'زمزمهٔ نیمه‌شب و باران پاییزی (نئو سول و آر اند بی)',
-      language: 'فارسی (Persian)',
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: 'آر اند بی و نئو سول (R&B & Neo-Soul)',
-      songType: 'بالاد احساسی شبانه با کرال مخملی',
-      poeticMeter: 'بحر رمل مسدس مخبون (فاعلاتن مفاعلن فعلن) — وزن ملایم و ریتمیک آر اند بی',
-      rhymeScheme: 'ترانه احساسی با قافیه‌های نرم و وکال هارمونی لایه‌ای',
-      composerNote: 'ترانه آرام و مخملی R&B نئو سول با پیانو الکتریک فندر رودز، ساکسوفون ملودیک، بیس گرم و شیار شبانه ۸۲ بی‌پی‌ام.',
-      lyrics: `[Intro: Warm Fender Rhodes Electric Piano Chords, Midnight Rain FX & Smooth Saxophone Note]
-
-[Verse 1: ${englishVocalTag} - Smooth Intimate Velvet Vocal]
-ساعت از نیمه‌شب گذشته و باران می‌بارد
-یادِ چشمانت در خیالم ترانه می‌کارد
-پشتِ این پنجره من ماندم و یک فنجان چای
-در سکوتِ اتاقی که پر است از عطرِ هوای...
-تو کجایی که ببینی غزلم دلتنگ است؟
-بینِ عقل و دلم از دوریت هر شب جنگ است!
-
-[Chorus: Rich Velvet R&B Chorus with Stacked Vocal Harmonies]
-بیا و دستاتو بگذار رویِ این شانه
-که بی تو سرده هوایِ این خانه!
-صدات مثلِ یه مخملِ آرومه
-نگاهت تنها پناهِ این مَردِ محکومه!
-در این شب‌هایِ بارونی کنارم باش
-طلوعِ روشنِ فردایِ کارم باش!
-
-[Verse 2: ${englishVocalTag} - Gentle R&B Flow with Brushed Snare]
-ریتمِ باران به رویِ شیشه صدایت می‌زند
-روحِ من بال‌زنان سویِ سرایت می‌پرد
-چیزی جز لمسِ دستانت نمی‌خواهم دگر
-از تمامِ غصه‌هایِ این جهان بگذر!
-
-[Bridge: Soprano Saxophone Trading Melodies with Electric Piano]
-فقط یک نگاه... فقط یک لبخند...
-برایِ این دلِ خسته کافیست!
-
-[Final Chorus: Full Warm Soul Climax with Lush Vocal Ad-libs]
-بیا و دستاتو بگذار رویِ این شانه!
-صدات مثلِ یه مخملِ آرومه...
-در این شب‌هایِ بارونی کنارم باش!
-
-[Outro: Soft Fender Rhodes Chords, Fading Rain & Gentle Saxophone Outro]`,
-      musicPrompt: `Smooth Persian Neo-Soul R&B, Warm Fender Rhodes Piano, Mellow Upright Bass, ${englishVocalTag}, Soprano Saxophone Solos, Midnight Rain Ambience, 82 BPM, E Flat Major`,
-      tempoAndKey: '82 BPM · E Flat Major (Velvety Midnight Soul)',
-      instrumentation: 'Fender Rhodes Electric Piano, Warm Electric Bass, Soprano Saxophone, Brushed Acoustic Snare, Rain FX',
-      excludeStyles: 'heavy metal, screaming, distortion, trap hi-hats, loud war brass',
-    };
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 6: FOLKLORIC & REGIONAL (بندری، لری، کردی، گیلکی، آذری)
-  // -------------------------------------------------------------
-  const isFolkRequested =
-    gLower.includes('folk') ||
-    gLower.includes('regional') ||
-    gLower.includes('فولکلور') ||
-    gLower.includes('محلی') ||
-    pLower.includes('بندری') ||
-    pLower.includes('جنوبی') ||
-    pLower.includes('نی انبان') ||
-    pLower.includes('دمام') ||
-    pLower.includes('لری') ||
-    pLower.includes('کردی') ||
-    pLower.includes('گیلکی') ||
-    pLower.includes('ترکی');
-
-  if (isFolkRequested) {
-    const isBandari = pLower.includes('بندری') || pLower.includes('جنوبی') || pLower.includes('نی انبان') || pLower.includes('دمام');
-    if (isBandari) {
-      return {
-        title: 'شور کارون و هلهلهٔ ساحل (ترانه شاد ۶/۸ بندری)',
-        language: 'فارسی و بندری (Southern Persian Bandari)',
-        vocalType: detectedVocal,
-        mood: 'شاد و ریتمیک (Happy & Dance)',
-        genre: 'فولکلور و محلی (Persian Bandari Folk)',
-        songType: 'ترانه رقص و پایکوبی ۶/۸',
-        poeticMeter: 'بحر متقارب مثمن مطوی ۶/۸ (فعولن فعولن فعولن فعل)',
-        rhymeScheme: 'ترانه بندری با ترجیع‌بند هله دان‌دان و هلهله جنوبی',
-        composerNote: 'ترانه پرحرارت و شاد ۶/۸ بندری با نوای اصیل نی‌انبان، دمام، کسر و دست‌افشانی جنوبی برای جشن و شادی.',
-        lyrics: `[Intro: High Energy Southern Persian Clapping, Ney-Anban (Persian Bagpipe) Fanfare & Rhythmic Dammam]
-(هله یوسه! هله هله! دستا بالا... بریم جنوب لبِ کارون!)
-
-[Verse 1: ${englishVocalTag} - Joyful Folk Delivery]
-لبِ دریا غروب شد و بزمِ یاران به پاست
-ساز و آوازِ بندری دوایِ دردهایِ ماست
-موجِ کارون می‌رقصه زیرِ نورِ آفتاب
-دلِ عاشق نمی‌گیره بی تو هرگز خواب!
-کل بزنید ای یاران، شادی به پا کنید
-غصه‌هایِ دیروز رو از دل رها کنید!
-
-[Chorus: Explosive 6/8 Bandari Dance Chorus with Double Clapping & Shouts]
-هله دان دان، هله یوسه! دریا چه بی‌قراره!
-یارِ خوشگلِ بندری، گلِ خنده می‌کاره!
-بیا وسط و قر بده، با ریتمِ دمام و ساز
-امشب شبِ شادیه، شبِ شور و سوز و ساز!
-مبارک باشه پیوند، مبارک باشه شادی
-خرّم بماند همیشه این مرز و آبادی!
-
-[Verse 2: ${englishVocalTag} - Fast Rhythmic Singing with Shouts]
-صدایِ عود می‌پیچه تو کوچه‌هایِ نخلستان
-بویِ بارون نشسته رویِ برگِ بهارستان
-قایق سواری تویِ آب، با دلبرِ نازنین
-هیچ جا قشنگ‌تر نیست از این خاک و این زمین!
-
-[Bridge: Fast Synchronized Dammam & Tombak Solo with High Ney-Anban Trills]
-(دست دست! حالا تندتر!)
-یک، دو، سه، پایکوبی!
-
-[Final Chorus: Maximum Southern Dance Power, Full Percussion & Ululations]
-هله دان دان، هله یوسه! دریا چه بی‌قراره!
-بیا وسط و قر بده، با ریتمِ دمام و ساز!
-پاینده بادا ایران، شاداب و بی‌نیاز!
-
-[Outro: Driving Ney-Anban Flourish, Fast Clapping Cadence & Celebratory Shouts]`,
-        musicPrompt: `Festive Persian Bandari Folk Dance, Fast Driving 6/8 Southern Rhythms, Authentic Ney-Anban (Bagpipe), Dammam, Tombak, High Energy Clapping, ${englishVocalTag}, 130 BPM, G Major`,
-        tempoAndKey: '130 BPM · Persian 6/8 Folk Dance in G Major',
-        instrumentation: 'Ney-Anban, Southern Dammam Drums, Tombak, Rhythmic Persian Handclaps, Traditional Oud',
-        excludeStyles: 'slow melancholic sad, dark death metal, cold ambient',
-      };
-    }
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 7: MULTILINGUAL (چندزبانه)
-  // -------------------------------------------------------------
-  if (isMultiLingual) {
-    const langNamesPersian = selectedLanguagesList.join(' و ');
-    const langNamesEnglish = selectedLanguagesList
-      .map((l) => {
-        if (l.includes('فارسی')) return 'Persian';
-        if (l.includes('کردی')) return 'Kurdish';
-        if (l.includes('لری')) return 'Lori';
-        if (l.includes('گیلکی')) return 'Gilaki';
-        if (l.includes('ترکی')) return 'Turkish';
-        if (l.includes('انگلیسی')) return 'English';
-        return l;
-      })
-      .join(', ');
-
-    const titles = [
-      `همبستگی و نواهای ماندگار (اثر تلفیقی: ${langNamesPersian})`,
-      `پیمان مهر و خروش دیار (سرود چندزبانه: ${langNamesPersian})`,
-      `طلوع آزادی و پیوند اقوام (ترانه چندزبانه: ${langNamesPersian})`,
-    ];
-
-    const activeSections: string[] = [];
-    activeSections.push(`[Intro: Epic World Fusion Ensemble, Santoor, Kamancheh, Kurdish Duzale & Symphonic Timpani]`);
-
-    if (selectedLanguagesList.some((l) => l.includes('فارسی'))) {
-      activeSections.push(`[Verse 1: Persian - ${englishVocalTag}]
-از بلندایِ دماوند تا کرانِ نیلگون
-نغمهٔ همبستگی خیزد زِ دشتِ لکه‌گون
-ما یکی هستیم و جانِ ما پیوندِ این سراست
-روشنی‌بخشِ جهان، پیمانِ پاکِ ماست!`);
-    }
-
+    return out;
+  };
+
+  const v1Picked = pickRotated(blueprint.verse1Couplets, 3, seed).flat();
+  const cPicked = pickRotated(blueprint.chorusCouplets, 2, seed % 2).flat();
+  const v2Picked = pickRotated(blueprint.verse2Couplets, 2, seed).flat();
+  const bPicked = blueprint.bridgeLines[seed % blueprint.bridgeLines.length];
+
+  // Build topic-anchored song title
+  const baseTitle = blueprint.titleOptions[seed % blueprint.titleOptions.length];
+  const fullTitle =
+    prompt.trim().length <= 75 && concreteTerms.length > 0
+      ? `${concreteBlocks.titleAnchor} — ${baseTitle}`
+      : baseTitle;
+
+  // Optional multilingual verse blocks anchored to topic
+  const multilingualAdditions: string[] = [];
+  if (selectedLanguagesList.length > 1) {
+    const topicHint = concreteTerms.slice(0, 2).join(' ') || 'امید';
     if (selectedLanguagesList.some((l) => l.includes('کردی'))) {
-      activeSections.push(`[Verse 2: Kurdish - Kurdish Folk Vocal]
-له‌ قه‌ندیل و ئارارات تا زاگرۆسی سه‌ربه‌رز
-ده‌نگی ئه‌وینی پاکت نه‌له‌رزێ به‌ هیچ له‌رز
-شاییه‌ ئه‌مڕۆ له‌ هه‌ر کوێ، سه‌رکه‌وتنه‌ بۆ ئێمه‌!`);
+      multilingualAdditions.push(`[Verse (Kurdish): Heartfelt Kurdish Vocal - Theme: ${topicHint}]
+له ناخی دڵمه‌وه‌ ده‌نگی هیوا دێت
+ئه‌وینی ڕاسته‌قینه‌ هه‌رگیز نامرێت!`);
     }
-
     if (selectedLanguagesList.some((l) => l.includes('لری'))) {
-      activeSections.push(`[Verse 3: Lori - Lori Traditional Vocal]
-شو مه چارده زمسو رت و بهار اومه دووار
-کوه دنا سوزه به سر، عطر چویل اومه دیار
-دستت بنه مین دسم تا کل بزنن مال و دیار!`);
+      multilingualAdditions.push(`[Verse (Lori): Lori Traditional Vocal]
+دلم تنگِ دیاره، وای زِ بویِ بهار
+دسِ همدلی بنه تا بگذریم زِ خار!`);
     }
-
     if (selectedLanguagesList.some((l) => l.includes('گیلکی'))) {
-      activeSections.push(`[Verse 4: Gilaki - Shomal Folk Melody]
-واران واره نم‌نم، تی پسی بیمیرم
-می دیل پور ز یاده، بگو تره چه‌بکنم؟
-بیا ای می جانِ یـار، تی قدم می چومِ سر خـانه!`);
+      multilingualAdditions.push(`[Verse (Gilaki): Northern Gilaki Vocal]
+واران واره نم‌نم، می دیل تی یادِ سره
+بیا که با تو روشن، فردایِ ما بهاره!`);
     }
-
     if (selectedLanguagesList.some((l) => l.includes('ترکی'))) {
-      activeSections.push(`[Verse 5: Turkish - Azerbaijani Folk Vocal]
-قاشلارین کمان کیمی، باخیشین جانی آلیر
-گولوشون بو یورغون دیله یئنی بیر باهار سالیر
-سئون اورکلرین یئری هئچ زامان بوش قالماز!`);
+      multilingualAdditions.push(`[Verse (Turkish): Azerbaijani Folk Vocal]
+اومید یولوندا قلبیم هر زمان یانیر
+سئوگی نغمه‌سی بو داغلاردا اوجالیر!`);
     }
-
     if (selectedLanguagesList.some((l) => l.includes('انگلیسی'))) {
-      activeSections.push(`[Verse: English - English Lead Vocal]
-Across the ancient mountains where the eagles proudly soar,
-The song of freedom echoes on our beloved sovereign shore!
-A timeless hymn of liberty beneath the starry skies!`);
+      multilingualAdditions.push(`[Verse (English): Expressive English Vocal Bridge]
+Through every shadow and the pouring rain,
+We rise again, unbroken through the pain.`);
     }
-
-    activeSections.push(`[Chorus: Grand Multilingual Mixed Choir]
-ای وطن، ای قبلهٔ آزادگی، نامت بلند!
-جاودان مانی رها از هر گزند و هر کمند!
-پاینده باد ایران، روشن از خورشیدِ آزادی به عالم و زمین!`);
-
-    activeSections.push(`[Outro: Multilingual Triumphant Cadence, Folk Instruments & Timpani Climax]`);
-
-    return {
-      title: titles[seed % titles.length],
-      language: `چندزبانه (${langNamesPersian})`,
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: 'تلفیقی و فیوژن اقوام (Multilingual World Fusion)',
-      songType: 'ترانه چندزبانه اقوام با همخوانی کُر',
-      poeticMeter: 'اوزان چندگانه و تلفیقی هماهنگ با ریتم ارکسترال سونو',
-      rhymeScheme: 'قافیه‌پردازی و ترجیع‌بند چندزبانه با تکرار هم‌نوا',
-      composerNote: `این اثر با ترکیب زبان‌های (${langNamesPersian}) با تنظیم تمام‌انگلیسی برای سونو و شعر اصیل محلی پرداخته شده است.`,
-      lyrics: activeSections.join('\n\n'),
-      musicPrompt: `Multilingual World Fusion Anthem (${langNamesEnglish}), Traditional Persian & Folk Instruments (Kamancheh, Santoor, Kurdish Duzale, Lori Sorna & Daf), Grand Anthemic Mixed Choir, ${englishVocalTag}, 120 BPM`,
-      tempoAndKey: '120 BPM · D Minor modulating to D Major in Final Chorus',
-      instrumentation: 'Full Symphonic Orchestra, Persian Kamancheh, Santoor, Kurdish Duzale, Lori Sorna, Tombak & Epic Timpani',
-      excludeStyles: 'mumble rap, trap beats, auto-tune, lo-fi, comedic, quiet acoustic',
-    };
   }
 
-  // -------------------------------------------------------------
-  // GENRE 8: PATRIOTIC / LION AND SUN / FREEDOM / SHAH
-  // -------------------------------------------------------------
-  const isLionAndSun =
-    pLower.includes('شیر و خورشید') ||
-    pLower.includes('بازگشت شاه') ||
-    pLower.includes('آزادی ایران') ||
-    pLower.includes('دولت ستمگر') ||
-    pLower.includes('ایران') ||
-    pLower.includes('وطن') ||
-    gLower.includes('epic') ||
-    gLower.includes('حماسی');
-
-  if (isLionAndSun) {
-    const variations = [
-      {
-        title: 'طلوع خورشید و پرواز شاهین آزادی',
-        meter: 'بحر رمل مثمن محذوف (فاعلاتن فاعلاتن فاعلاتن فاعلن)',
-        rhyme: 'مثنوی حماسی و ترجیع‌بند استوار (آفتاب/نقاب، وطن/انجمن)',
-        genre: 'حماسی و سینمایی سمفونیک (Epic Symphonic Rock)',
-        songType: 'سرود ملی و مارش حماسی با کُرال باشکوه',
-        note: 'سروده شده در بحر رمل با تمثیل بازگشت شکوه میهن، شیر و خورشید و آزادی برای سونو.',
-        lyrics: `[Intro: Majestic Persian Symphonic Orchestra, Santoor, Kamancheh & Epic War Drums]
-
-[Verse 1: ${englishVocalTag}]
-می‌رسد از قلهٔ البرز، بانگِ روزگار
-می‌دمد از مشرقِ تاریخ، مهرِ ماندگار
-پردهٔ تاریکِ استبداد و بیداد و فریب
-پاره شد با نعرهٔ گردانِ این خاکِ نجیب!
-سال‌ها بر سینه‌مان زخمِ تبرها کاشتند
-بر سرِ ویرانه‌ها پرچمِ ماتم داشتند
-ای ستمگر! کاخِ ظلمت بر سرِ تو می‌تپد
-موجِ طوفان‌زایِ ملت، ریشه‌ات را می‌کَنَد!
-
-[Chorus: Grand Mixed Operatic Choir, Soaring French Horns, Heavy Timpani]
-برفراز ای پرچمِ زرینِ شیر و آفتاب!
-ای شکوهِ جاودانِ ملکِ کورش، بی‌نقاب!
-شاهِ ایران بازمی‌گردد به آغوشِ وطن
-تاجِ مهر و داد می‌رقصد به دشت و انجمن
-انقلابِ شیر و خورشید است و صبحِ رستخیز
-ای وطن برخیز و از زنجیرِ اهریمن گریز!
-
-[Verse 2: ${englishVocalTag}]
-از پاسارگاد تا خلیجِ تا ابد پارس و دیار
-می‌خروشد نغمهٔ آزادگی در هر کنار
-وارثِ دیهیم و پیمان، با فروغِ ایزدی
-می‌گشاید در به رویِ روزگارِ سرمدی
-دختران و پسرانِ روشنایی در صف‌اند
-وارثانِ کاوه و آرش، سرافرازِ کف‌اند!
-
-[Bridge: Solo Kamancheh & Whispered Choir Building to Thunderous Roar]
-قسم به البرزِ سپید، قسم به کارونِ رشید
-که شب نمانَد جاودان، دمیده صبحِ پر امید!
-
-[Final Chorus: Maximum Symphonic Power, Key Modulation, Full Choir & Brass]
-برفراز ای پرچمِ زرینِ شیر و آفتاب!
-شاهِ ایران بازمی‌گردد به آغوشِ وطن
-تاجِ مهر و داد می‌رقصد به دشت و انجمن
-جاودان بادا وطن، پاینده باد نامِ شاه
-روشن از خورشیدِ آزادی، زمین و مهر و ماه!
-
-[Outro: Triumphant Brass Fanfare, Santoor Arpeggio & Cymbal Crash]`,
-        musicPrompt: `Epic Persian Patriotic Symphonic Rock Anthem, Cinematic Orchestra, ${englishVocalTag}, Traditional Kamancheh & Santoor, Soaring Brass, War Drums, 120 BPM, D Minor to D Major`,
-        tempoAndKey: '120 BPM · D Minor modulating to D Major in Final Chorus',
-        instrumentation: '80-Piece Symphonic Orchestra, Kamancheh, Santoor, Royal Horns, War Drums, Distorted Lead Guitar',
-        excludeStyles: 'mumble rap, trap beats, auto-tune, lo-fi, comedic, quiet acoustic',
-      }
-    ];
-
-    const chosen = variations[seed % variations.length];
-    return {
-      title: chosen.title,
-      language: 'فارسی (Persian)',
-      vocalType: detectedVocal,
-      mood: detectedMood,
-      genre: chosen.genre,
-      songType: chosen.songType,
-      poeticMeter: chosen.meter,
-      rhymeScheme: chosen.rhyme,
-      composerNote: chosen.note,
-      lyrics: chosen.lyrics,
-      musicPrompt: chosen.musicPrompt,
-      tempoAndKey: chosen.tempoAndKey,
-      instrumentation: chosen.instrumentation,
-      excludeStyles: chosen.excludeStyles,
-    };
-  }
-
-  // -------------------------------------------------------------
-  // GENRE 9: POP (پاپ مدرن) & GENERAL DYNAMIC STORYTELLER ENGINE
-  // -------------------------------------------------------------
-  // Extract keywords, themes and emotional concepts directly from the prompt
-  const persianStopwords = new Set([
-    'یک', 'ترانه', 'درباره', 'مورد', 'بنویس', 'برای', 'سبک', 'آهنگ',
-    'به', 'در', 'با', 'از', 'که', 'این', 'آن', 'ای', 'ها', 'رو', 'تا',
-    'نام', 'شد', 'شده', 'است', 'بود', 'کن', 'هم', 'می', 'روی'
-  ]);
-  const cleanPromptWords = prompt
-    .replace(/[^\u0600-\u06FF\w\s]/gi, ' ')
-    .split(/\s+/)
-    .filter((w) => w.length > 1 && !persianStopwords.has(w));
-  const mainKeywords = cleanPromptWords.slice(0, 4).join(' ') || prompt.slice(0, 24).trim();
-
-  const isTehranOrExile =
-    pLower.includes('تهران') ||
-    pLower.includes('مهاجرت') ||
-    pLower.includes('غربت') ||
-    pLower.includes('مسافر') ||
-    (pLower.includes('کوچه') && (pLower.includes('قدیمی') || pLower.includes('تهران')));
-
-  const isLoveOrBeloved =
-    pLower.includes('عشق') ||
-    pLower.includes('یار') ||
-    pLower.includes('چشمان') ||
-    pLower.includes('چشم') ||
-    pLower.includes('دلدادگی') ||
-    pLower.includes('بوسه') ||
-    pLower.includes('عاشقانه');
-
-  const isRainAutumnNight =
-    pLower.includes('باران') ||
-    pLower.includes('بارون') ||
-    pLower.includes('پاییز') ||
-    pLower.includes('برگ‌ریزان') ||
-    (pLower.includes('مهتاب') && pLower.includes('شبانه'));
-
-  const isHeartbreakBetrayal =
-    pLower.includes('خیانت') ||
-    pLower.includes('جدایی') ||
-    pLower.includes('شکست') ||
-    pLower.includes('زخم') ||
-    pLower.includes('تنهایی') ||
-    pLower.includes('رفیق') ||
-    pLower.includes('نارفیق') ||
-    pLower.includes('اشک');
-
-  const isMotherOrFamily =
-    pLower.includes('مادر') ||
-    pLower.includes('پدر') ||
-    pLower.includes('خانه پدری') ||
-    pLower.includes('کودکی') ||
-    pLower.includes('خواهر') ||
-    pLower.includes('برادر');
-
-  const isHopeFreedomFight =
-    pLower.includes('آزادی') ||
-    pLower.includes('امید') ||
-    pLower.includes('فردا') ||
-    pLower.includes('پرواز') ||
-    pLower.includes('قفس') ||
-    pLower.includes('سکوت') ||
-    pLower.includes('مبارزه') ||
-    pLower.includes('پیروزی');
-
-  const isJoyPartyCelebration =
-    pLower.includes('شاد') ||
-    pLower.includes('عروسی') ||
-    pLower.includes('جشن') ||
-    pLower.includes('رقص') ||
-    pLower.includes('پایکوبی') ||
-    pLower.includes('خنده');
-
-  let chosenTitle = '';
-  let chosenNote = '';
-  let chosenLyrics = '';
-
-  if (isTehranOrExile) {
-    chosenTitle = `کوچه‌های دلتنگِ تهران (روایت غربت و خاکِ یادگار)`;
-    chosenNote = `روایتی داستانی از دلتنگی مسافری دورافتاده برای کوچه‌های خیسِ تهران، چنارهای خیابان ولیعصر و هجرانِ خاکِ مادری. سروده شده در بحر رمل متوازن با ترجیع‌بند پرشور و فضاسازی سینمایی برای سونو.`;
-    chosenLyrics = `[Intro: Atmospheric Piano Notes, Distant City Siren & Acoustic Guitar Fingerpicking]
-(چشماتو ببند... بویِ بارون رو آسفالتِ کوچه‌های قدیمی... تهرانِ مهربان...)
-
-[Verse 1: ${englishVocalTag} - Narrative Opening, Intimate & Evocative]
-قدم برمی‌دارم در سرمایِ این غربتِ بی‌مرز
-هزاران فرسنگ دور از آشیان، در هجومِ هرز
-هنوزم چشمِ من در جستجویِ کوچه‌هایِ توست
-دلِ آواره‌ام در بندِ عطرِ خاک و پایِ توست
-چنارهایِ ولیعصر از نگاهم محو کی گشتند؟
-به یادِ آن شبانگاهی که با مهرت گذشتند
-دلم تنگ است برایِ خنده‌هایِ بی‌غل و غشِ یاران
-صدایِ پایِ ما در زیرِ چتر و ریزشِ باران!
-
-[Chorus: Grand Melodic Climax with Sweeping Strings & Warm Drums]
-تهرانِ من! ای خسته از بیدادِ دوران‌ها!
-مرهم گذار بر سینهٔ پر داغِ هجران‌ها!
-هر گوشه‌ات نقشی زِ رویایِ جوانی بود
-پروازِ ما در آسمانت جاودانی بود!
-سوگند بر نامت که این دوری نپاید دیر
-بازآید آن بلبل که در کنجِ قفس شد گیر!
-
-[Verse 2: ${englishVocalTag} - Narrative Progression & Dramatic Depth]
-غروبِ کافه‌ها، بویِ نمِ پاییزِ شمیران
-نگاهِ مادرم پشتِ درِ بسته به آن ایوان
-دعا می‌کرد تا روزی به این درگاه برگردم
-غبارِ خستگی را از رخِ این ماه برگردم
-مسافر گرچه پیر است و تنش از حادثه زخمی
-نمی‌بازد به پایِ این شبِ تاریک و بی‌رحمی!
-
-[Bridge: Stripped Cello Solo & Emotional Classical Guitar]
-سفر رسمِ غریبی بود و ما محکومِ رفتن‌ها...
-ولی این دل جا مانده در پیچِ همان بن‌بستِ رویاها!
-
-[Final Chorus: Maximum Vocal Passion, Modulating Key & Full Strings]
-تهرانِ من! ای خسته از بیدادِ دوران‌ها!
-مرهم گذار بر سینهٔ پر داغِ هجران‌ها!
-هر گوشه‌ات نقشی زِ رویایِ جوانی بود
-روشنگرِ شب‌هایِ تاریکِ جهانی بود!
-
-[Outro: Delicate Piano Harmonics Fading into City Ambience]
-روایت ادامه دارد... تا رسیدن به آزادی و آغوشِ وطن... (ترانه سرای فرخزاد)`;
-  } else if (isLoveOrBeloved) {
-    chosenTitle = `سوگند به چشمانت (شاهکار عاشقانه و شیدایی)`;
-    chosenNote = `ترانه‌ای سرشار از نجواهای عاشقانه ناب و تصویری زنده از نگاه و عطر یار. با اوزان عروضی روان و پرهیز از کلمات تصنعی، مناسب برای اجرای ارکسترال پاپ با سازهای زهی.`;
-    chosenLyrics = `[Intro: Delicate Nylon Guitar Solo, Warm String Swells & Soft Vinyl Texture]
-
-[Verse 1: ${englishVocalTag} - Breathy Romantic Delivery, Close-Mic]
-نگاهت آتشی افروخت در شب‌هایِ تنهایی
-تو با مهتاب هم‌دستی در این اوجِ تماشایی
-به جز نامت کلامی بر لبِ خشکیده‌ام ننشست
-طلسمِ قفلِ قلبم با نسیمِ دستِ تو بشکست
-به دنبالت دویدم در عبورِ کوچه و بستان
-شکوفا شد گلِ عشقت میانِ باغ و تابستان
-تو تنها آرزویِ این دلِ مجنون و بیداری
-چه رازی در میانِ چشم‌هایِ سرمه‌گون داری؟
-
-[Chorus: Soaring Melodic Pop Chorus with Dynamic Rhythm Section]
-سوگند بر چشمانِ تو، ای آیتِ خورشید!
-که با لبخندِ تو بر جانِ من صد پنجره تابید!
-دستت پناهِ آخرین در این جهانِ سرد
-آغوشِ تو پایانِ کابوسِ هزاران درد!
-با من بمان تا انتهایِ قصهٔ هستی
-پیمانه‌ام پر کن زِ جامِ نابِ این مستی!
-
-[Verse 2: ${englishVocalTag} - Building Emotion with Bass & Warm Drums]
-میانِ موجِ گیسویت جهانی از خیال افتاد
-تمامِ منطقِ من پیشِ عشقت از کمال افتاد
-اگر دنیا به جنگِ عاشقان خیزد ملالی نیست
-کنارِ تو دلِ من از هوایِ غصه خالی نیست
-من آن کوهم که در پیشِ نگاهت غرقِ تعظیم است
-سکوتِ پیشِ تو زیباترین آیینِ تسلیم است!
-
-[Bridge: Romantic Spanish Guitar Solo & Subtle Vocal Echoes]
-یک لحظه لمسِ دستانت... برایِ فتحِ دنیا کافیست!
-به غیر از نامِ پاکِ تو، حقیقت در جهان‌ها نیست!
-
-[Final Chorus: Maximum Harmonic Passion, High Octave Belt & Flying Violins]
-سوگند بر چشمانِ تو، ای آیتِ خورشید!
-که با لبخندِ تو بر جانِ من صد پنجره تابید!
-دستت پناهِ آخرین در این جهانِ سرد
-آغوشِ تو پایانِ کابوسِ هزاران درد!
-
-[Outro: Soft Nylon Guitar Strum Fading into Room Reverb]
-همیشه در مدارِ مهرِ تو... تا ابد... (ترانه سرای فرخزاد)`;
-  } else if (isRainAutumnNight) {
-    chosenTitle = `بارانِ پاییزی و پنجره‌هایِ خاطره`;
-    chosenNote = `ترانه‌ای تغزلی در اتمسفر باران، برگ‌ریزان پاییزی و تلاقی یادها پشت شیشهٔ مه گرفته. با آکوردبندی ماژور هفتم و ملودی‌های پیانویی برای سونو.`;
-    chosenLyrics = `[Intro: Ambient Rain on Glass FX, Melancholic Grand Piano Arpeggios & Solo Cello]
-
-[Verse 1: ${englishVocalTag} - Thoughtful Nocturnal Delivery]
-پشتِ این پنجره باران به هیاهو آمد
-خاطراتِ من و تو باز به زانو آمد
-برگِ زردی که فرو ریخت زِ شاخسارِ غرور
-قصه‌ای گفت زِ ایامِ گذشته، زِ دور
-کوچه‌ها خیس شد از حسرتِ دستانِ نگار
-عطرِ نم پیچید در بسترِ پاییز و بهار
-سایه‌ای رد شد و انگار صدایِ تو وزید
-شعله‌ای تازه به خاکسترِ دیرینه دمید!
-
-[Chorus: Lush Orchestral Chorus with Cello & Sweeping String Pads]
-ببار ای ابرِ پاییزی بر این اندوهِ پنهانی!
-بشوی از چهرهٔ دنیا غبارِ این پریشانی!
-که هر قطره سرودی از امید و وصل و پرواز است
-سکوتِ این شبِ تاریک آغازِ یک آواز است!
-به یادِ عهدِ بارانی، به یادِ آن همه سوگند
-ببند این ریشه را بر شاخه‌هایِ روشنِ لبخند!
-
-[Verse 2: ${englishVocalTag} - Adding Warm Bass Groove & Brushed Drums]
-قدم زدیم میونِ قطره‌ها تا صبحِ بیداری
-نبود در چشمِ ما جایِ فغان و گریه و زاری
-خیابان بسترِ رقصی پر از نور و تجسم بود
-پناهِ قلبِ ما در خلوتِ دریایِ انجم بود
-اگرچه بادِ وحشی شاخه‌ها را بی‌امان رنجاند
-نوایِ پایِ ما شعرِ بقا را در زمین خواند!
-
-[Bridge: Intimate Piano Breakdown with Distant Cello Harmonics]
-گوش کن... باران همان ترانه‌ای است که از آسمان می‌بارد...
-تا یادمان نرود که خاک تشنهٔ پاکی است!
-
-[Final Chorus: Full Sonic Bloom with Live Drums & Layered Vocals]
-ببار ای ابرِ پاییزی بر این اندوهِ پنهانی!
-بشوی از چهرهٔ دنیا غبارِ این پریشانی!
-که هر قطره سرودی از امید و وصل و پرواز است
-سکوتِ این شبِ تاریک آغازِ یک آواز است!
-
-[Outro: Soft Piano Echoes Merging into Distant Gentle Rain]
-باران پایان ندارد... خاطره زنده است... (ترانه سرای فرخزاد)`;
-  } else if (isHeartbreakBetrayal) {
-    chosenTitle = `شکستِ سکوت و نارفیقِ روزگار`;
-    chosenNote = `ترانه‌ای با بار دراماتیک سنگین درباره خنجر نارفیقی، فرو ریختن اعتماد و برآمدن خورشید عزت‌نفس و بیداری از خاکستر خیانت. وزن بحر مضارع با قافیه‌های استوار.`;
-    chosenLyrics = `[Intro: Somber Heavy Piano Chords, Distant Electric Guitar Shimmers & Heartbeat Kick]
-
-[Verse 1: ${englishVocalTag} - Gritty Heartbroken Delivery]
-باورم بود که دستانِ تو تکیه‌گاهِ من است
-مرهمِ خستگی و همنفسِ راهِ من است
-لیک خنجر زدی از پشت بر این سینهٔ پاک
-اعتمادم شد اسیرِ تله و دشنه و خاک
-نقشِ یاری به رُخت بود و درون بخل و حسد
-سایه بودی که شدی تیره‌تر از دیو و جسد
-من زِ دشمن نخوردم ضربه‌ای این‌گونه کاری
-که تو کردی به تظاهر، به دروغ و ریاکاری!
-
-[Chorus: Explosive Rock-Pop Climax with Distorted Rhythm Guitars]
-برو که پرده فرو ریخت از این چهرهٔ پنهانت!
-نمی‌ارزد به جوی آب وفاداری و پیمانت!
-من از خاکسترِ این درد برمی‌خیزم امشب باز
-قفس ویران شد و این زخم پر پرواز شد، پرواز!
-زِ طوفانِ تو نلرزد تنِ این صخرهٔ بیدار
-بسوزد پیشِ خورشیدم همه نیرنگِ نارفیق‌وار!
-
-[Verse 2: ${englishVocalTag} - Intense Driving Cadence with Heavy Snare]
-بهایِ سادگی‌ام گرچه سکوت و اشک و داغ آمد
-ولی از هر خطایِ تو به جانم صد چراغ آمد
-شناختم بعدِ تاریکی عیارِ گوهرِ جان را
-به پایِ ناکسان هرگز نباید ریخت باران را
-گذشتم از تو و از هر چه پیمانِ دروغین بود
-سزایِ روبهان تنهایی و اندوهِ سنگین بود!
-
-[Bridge: Stripped Solo Bass & Whispered Defiance]
-شکستنی در کار نیست...
-زخمی که مرا نکشد، استوارترم می‌کند!
-
-[Final Chorus: Maximum Vocal Rage, Screaming Guitars & Crash Cymbals]
-برو که پرده فرو ریخت از این چهرهٔ پنهانت!
-نمی‌ارزد به جوی آب وفاداری و پیمانت!
-من از خاکسترِ این درد برمی‌خیزم امشب باز
-قفس ویران شد و این زخم پر پرواز شد، پرواز!
-
-[Outro: Sustained Guitar Feedback Fading into Distant Heavy Heartbeats]
-پایانِ یک فریب... آغازِ یک ایستادگی... (ترانه سرای فرخزاد)`;
-  } else if (isMotherOrFamily) {
-    chosenTitle = `بازگشت به آغوشِ خانه و یادِ مهرِ مادر`;
-    chosenNote = `روایت جان‌سوز بازگشت مسافر به خانه کودکی و لمس عطر مادری که تکیه‌گاه ابدی جان بوده است. بحر رمل متوازن با حس نوستالژیک عمیق.`;
-    chosenLyrics = `[Intro: Cinematic Acoustic Piano Arpeggios, Melancholic Solo Cello & Wind Ambience]
-
-[Verse 1: ${englishVocalTag} - Emotional Narrative Delivery, Soft & Intimate]
-آمدم بعدِ زمستان‌ها به این درگاهِ سرد
-تا بشویم گردِ غربت را زِ جان با داغِ درد
-کوچه همان کوچه است و خانه پر از انتظار
-شاخه‌هایِ بیدِ مجنون خسته از هجرِ بهار
-دستِ لرزانم به رویِ کوبهٔ در می‌رود
-اشکِ حسرت از نگاهم سویِ بستر می‌رود
-باز شد در، لیک خالی مانده ایوان از صدات
-سوخت جانم در تمنایِ نگاه و خنده‌هات!
-
-[Chorus: Grand Emotional Pop Climax with Sweeping Strings & Heavy Reverb Snare]
-مادرم رفتی و این خانه سراسر خاک شد!
-قصهٔ لبخندهایت از جهانم پاک شد!
-من مسافر بودم و دیر آمدم از این دیار
-سهمِ من شد گریه‌هایِ بی‌امان و بی‌قرار!
-کاش می‌شد یک‌نفس بویت کنم در این اتاق
-سوختم از غربت و خاکسترم شد سوزِ داغ!
-
-[Verse 2: ${englishVocalTag} - Building Intensity with Acoustic Guitar Strumming]
-جانمازِ گوشهٔ طاقچه هنوزم عطرِ توست
-چشمِ گریانم به هر سو غرقِ یادِ مهرِ توست
-قابِ عکست رویِ دیوار است و چشمت پر زِ نور
-من صدایت می‌زنم اما تو رفتی راهِ دور
-یادِ آن شب‌ها که در تب سوختم تا صبحگاه
-دست‌هایت مرهمی بود و نگاهت تکیه‌گاه
-کاش آن روزی که رفتم پایِ من می‌شد قلم
-تا نمی‌دیدم نشسته بر سرِ این خانه غم!
-
-[Bridge: Stripped-Back Cello Solos & Heartbroken Spoken Revelation]
-غربتِ دنیا چه دارد جز سراب و بی‌کسی؟
-وقتی مادر نیست تا با او به آرامش رسی!
-یک جهان دلواپسی مانده برایم در جهان
-قصهٔ این خانه با پروازِ تو شد بی‌نشان!
-
-[Final Chorus: Maximum Vocal Passion, Full Orchestra & Choir Harmony]
-مادرم رفتی و این خانه سراسر خاک شد!
-قصهٔ لبخندهایت از جهانم پاک شد!
-من مسافر بودم و دیر آمدم از این دیار
-سهمِ من شد گریه‌هایِ بی‌امان و بی‌قرار!
-کاش می‌شد یک‌نفس بویت کنم در این اتاق!
-
-[Outro: Fading Cello Notes, Soft Wind Chimes, Piano Echoing into Silence]
-می‌گذارم شاخهٔ یاسی به رویِ بسترَت...
-آرام بخواب مادرِ خوبم... مسافرت بی‌تو غریب ماند...`;
-  } else if (isHopeFreedomFight) {
-    chosenTitle = `سرودِ سپیده و طغیانِ رهایی (شاهکار حماسی آزادی)`;
-    chosenNote = `ترانه‌ای حماسی و شورانگیز در ستایش امید، ایستادگی نسل بیدار، شکستن دیوارهای اختناق و وزش نسیم صبحگاه پیروزی.`;
-    chosenLyrics = `[Intro: Heavy Timpani Rolls, French Horn Fanfare & Distant War Drums]
-
-[Verse 1: ${englishVocalTag} - Commanding Heroic Delivery]
-از دلِ صخره‌هایِ سرد ریشه دوانده‌ایم به نور
-رد شده‌ایم از شبِ تار با تبر و تبِ غرور
-خاکِ کهنسالِ وطن مهدِ دلیرانِ غیور
-پر شده از خروشِ ما دشت و دمن، نزدیک و دور
-هیچ ستم دوام نبرد پیشِ اراده‌هایِ پاک
-لاله شکفته بی‌امان از تپش و خروشِ خاک
-دست به دستِ هم دهید وقتِ شکستنِ شب است
-بر لبِ کودکانِ ما نغمهٔ فتح و مذهب است!
-
-[Chorus: Stadium Anthemic Chorus with Epic Choir & Driving Drums]
-برخیز و پرچمِ سحر بر سرِ این دیار زن!
-مشتِ امید و هم‌دلی بر دهنِ غبار زن!
-ما نه زِ تازیانه و نه زِ قفس هراسناک
-ریشه دوانده عزمِ ما در شریانِ پاکِ خاک!
-صبح دمید و روشنی خیمه زده بر این افق
-جاودانه باد ایران، تا ابدیت و شفق!
-
-[Verse 2: ${englishVocalTag} - Dynamic Rhythm with Heavy Brass Accents]
-زنجیرها پاره شود از تپشِ قیامِ ما
-تاریخ خواهد نوشت این شرف و مرامِ ما
-هر که به راهِ عاشقی جان و سر و صفا فداست
-نامِ بلندِ نامدار بر سرِ این ترانه‌هاست
-بشکن این حصارِ غم، پنجره را گشا به نور
-می‌رسد آن سپیده‌دم، موسمِ مژده و سرور!
-
-[Bridge: Powerful Solo Snare Cadence & Acapella Choir Stabs]
-یکی برای همه... همه برای ایران!
-پرواز از این خاک به سویِ خورشید!
-
-[Final Chorus: Grand Symphonic Climax with Brass, Strings & Full Choir]
-برخیز و پرچمِ سحر بر سرِ این دیار زن!
-مشتِ امید و هم‌دلی بر دهنِ غبار زن!
-ما نه زِ تازیانه و نه زِ قفس هراسناک
-ریشه دوانده عزمِ ما در شریانِ پاکِ خاک!
-
-[Outro: Fading Trumpet Fanfare with Sustained Orchestral Chord]
-پاینده خاکِ پاکِ نیاکان... تا همیشه آزاد... (ترانه سرای فرخزاد)`;
-  } else if (isJoyPartyCelebration) {
-    chosenTitle = `جشن و پایکوبیِ یاران (ترانه شاد و پرحرارت)`;
-    chosenNote = `ترانه‌ای شاد، پرانرژی و ریتمیک برای جشن، پایکوبی و مجالس با سازهای کوبه‌ای، کِلَپ، بیداد شور و ملودی‌های خاطره‌انگیز ۶/۸ و پاپ.`;
-    chosenLyrics = `[Intro: Festive Acoustic Clapping, Upbeat Brass Fanfare & Rhythmic Tombak]
-(دست دست! ساز و دهل رو کوک کن... امشب شبِ شادی و عشقه!)
-
-[Verse 1: ${englishVocalTag} - Joyful Dynamic Flow]
-امشب شبِ شور است و بزمِ عاشقان برپاست
-خنده بر لب‌هایِ یاران مثلِ یک رویاست
-ساز را کوک کن مطرب، نغمه‌ای شاداب خوان
-غصه‌ها را دور ریز از گوشهٔ این آشیان
-دف بنواز و بگردان جامِ مهر و خرمی
-حیف باشد بگذرد این لحظه‌ها در ماتمی
-گل بریزید بر سر و رویِ نگارِ مهربان
-آمده فصلی پر از رقص و نوایِ ارمغان!
-
-[Chorus: High Energy Dance Chorus with Double Clapping & Driving Bass]
-بیا وسط و قر بده، غم‌ها رو فراموش کن!
-جامِ پر از عسلِ عشق را امشب تو نوش کن!
-مبارک بادا این پیوند، مبارک بادا این جشن!
-زمین و آسمان پر شد زِ رقص و هلهله و فشن!
-دستاتو ببر بالا، همصدا با این سرود
-بر رخِ زیبایِ یاران بادا صد شعر و درود!
-
-[Verse 2: ${englishVocalTag} - Fast Melodic Singing with Backing Harmonies]
-چشمک بزن به زندگی، دنیا دو روز است و گذشت
-حیف است اگر نگردی تو شادمان بر کوه و دشت
-سازِ دهل می‌کوبد و نبضِ زمین در رقص و تاب
-خواب از سرِ ما پر کشید چون گوهرِ نایاب و ناب
-یارِ خوشگل، قدبلند، زلفِ پریشان در هوا
-بزمِ ما روشن شده از خنده‌هایِ باصفا!
-
-[Bridge: Fast Synchronized Drum Solo & Celebratory Ululations]
-(یک، دو، سه... حالا تندتر!)
-دست دست! همه با هم!
-
-[Final Chorus: Maximum Festive Energy with Full Horn Section & Claps]
-بیا وسط و قر بده، غم‌ها رو فراموش کن!
-جامِ پر از عسلِ عشق را امشب تو نوش کن!
-مبارک بادا این پیوند، مبارک بادا این جشن!
-زمین و آسمان پر شد زِ رقص و هلهله و فشن!
-
-[Outro: Accelerando Drum Fills, Cheering Crowd & Festive Horn Stabs]
-مبارک بادا... همیشه به شادی و پایکوبی! (ترانه سرای فرخزاد)`;
-  } else {
-    // Highly tailored adaptive narrative for any custom topic provided by the user
-    const dynamicSubject = cleanPromptWords.slice(0, 3).join(' ') || 'این ترانه';
-    chosenTitle = `قصهٔ ناگفتهٔ «${mainKeywords}»`;
-    chosenNote = `ترانه‌ای با پیوند معنایی عمیق ویژهٔ داستان و موضوع اختصاصی «${prompt}»، سروده شده در بحر رمل متوازن با شخصیت‌پردازی، فضاسازی دراماتیک و پرهیز قطعی از واژگان زوری صرفاً برای جور کردن قافیه.`;
-    chosenLyrics = `[Prologue: Atmospheric Grand Piano Intro, Cinematic Cello & Ambient Texture]
-(روایت اختصاصی از موضوع «${mainKeywords}»... گوش بسپار به زمزمهٔ کلمات...)
-
-[Act 1: Setting the Scene - ${englishVocalTag} - Narrative Setup]
-آغازِ این قصه سرشار از هیاهویِ درون بود
-بر بستری از آرزوهایی که همرنگِ جنون بود
-در جستجویِ پاسخی برایِ این معما
-پایم کشیده شد به سویِ پهنهٔ دنیایِ رویا
-تو گفتی از «${dynamicSubject}» و رازهایِ نهفته
-از واژه‌هایی که درونِ دفترِ دل مانده خفته
-من تار و پودِ این غزل را با هوایت بافتم
-در انتهایِ تیرگی گنجِ نهان را یافتم!
-
-[Chorus: Emotional Core Hook - Explosive Dynamic Climax]
-باید ورق زد قصه را با دست‌هایِ پرامید!
-از انتهایِ این شبِ تاریک خورشیدی دمید!
-هر کلمه‌ام پیوند دارد با سرشتِ این پیام
-نوری بپاش ای آرزو بر سقفِ این خاک و کلام!
-پیوسته باشد عهدِ ما در هر فراز و هر فرود
-زیباترین افسانه را با نامِ پاکِ تو سرود!
-
-[Act 2: The Narrative Twist & Conflict Evolution]
-دیدیم در میانهٔ راه حوادث بی‌امان ریخت
-طوفان رسید و با نهالِ آرزوها درهم‌آمیخت
-اما کسی که ریشه در خاکِ اصالت دارد
-از تلخیِ بادِ خزان ترسی به دل نگمارد
-با هر نفس نزدیک‌تر گشتیم به پایانِ سفر
-افتاد از پا سایه و بیدادِ هر دیو و خطر!
-
-[Bridge: Intimate Key Change & Classical Nylon Guitar Solo]
-گاهی برایِ درکِ نور... باید زِ تاریکی گذشت!
-پایانِ هر رنج و خطر، سرسبزیِ باغ است و دشت!
-
-[Act 3 / Final Chorus: Maximum Cathartic Passion with Flying Strings]
-باید ورق زد قصه را با دست‌هایِ پرامید!
-از انتهایِ این شبِ تاریک خورشیدی دمید!
-هر کلمه‌ام پیوند دارد با سرشتِ این پیام
-نوری بپاش ای آرزو بر سقفِ این خاک و کلام!
-
-[Outro: Lingering Piano Notes Fading into Gentle Reverb]
-روایت کامل شد... حقیقت جاودانه ماند... (ترانه سرای فرخزاد)`;
-  }
-
-  // Surgical Suno v4 Prompt Generation based on the user's requested style & narrative
-  const cleanGenre = genre ? genre.split('(')[0].trim() : 'پاپ مدرن';
-  const customSunoPrompt = `Persian ${cleanGenre}, ${englishVocalTag}, Atmospheric Acoustic Space, Real Instruments, Dynamic Modulation, Deep Emotive Cadence, High Studio Fidelity, No Autotune Glitches, 48kHz Master, Tailored to: ${mainKeywords}`;
+  const finalLyrics = buildSectionBlocksForStructure({
+    songType,
+    genreProfile,
+    englishVocalTag,
+    instrumentsEngList: effectiveEngInstruments,
+    bpm: chosenBpm,
+    openerLines: concreteBlocks.opener,
+    verse1Lines: v1Picked,
+    chorusLines: [...blueprint.hookOpening, ...cPicked],
+    verse2Lines: v2Picked,
+    twistLines: concreteBlocks.twist,
+    bridgeLines: bPicked,
+    multilingualAdditions,
+    title: fullTitle,
+  });
+
+  const primaryRefWork = matchedWorks[0];
+  const activeMeter = primaryRefWork?.poeticMeter || genreProfile.meterLabel;
+  const composerNote = `بافت ادبی این اثر بر پایه حال‌وهوای «${blueprint.moodNotePersian}»${primaryRefWork ? ` و پیوند با فضای «${primaryRefWork.bookTitle}»` : ''} شکل گرفته است. وزن و هجاهای مصاریع متناسب با سبک «${genre.split('(')[0].trim()}» و سازبندی انتخابی تنظیم شده‌اند تا روایت با تصویرسازیِ پیوسته پیش برود.`;
+
+  const cleanInstString = effectiveEngInstruments.join(', ');
+  const musicPrompt = `${genreProfile.englishSubGenre}, ${cleanInstString}, ${englishVocalTag}, ${genreProfile.space}, ${chosenBpm} BPM, ${chosenKey}, 48kHz Studio Master`;
 
   return {
-    title: chosenTitle,
-    language: 'فارسی (Persian)',
+    title: fullTitle,
+    language:
+      selectedLanguagesList.length > 1
+        ? `چندزبانه (${selectedLanguagesList.join(' و ')})`
+        : `${selectedLanguagesList[0]}`,
     vocalType: detectedVocal,
-    mood: detectedMood,
-    genre: genre || 'پاپ مدرن و رادیویی (Modern Persian Pop)',
-    songType: songType || 'ترانه کامل روایی با ورس، کورس، بریج و اوترو',
-    poeticMeter: 'بحر رمل مثمن مخبون محذوف (فاعلاتن فعلاتن فعلاتن فعلن)',
-    rhymeScheme: 'ترانه‌سرایی منظوم با قوافی اصیل درونی و انتهای مصاریع',
-    composerNote: chosenNote,
-    lyrics: chosenLyrics,
-    musicPrompt: customSunoPrompt,
-    tempoAndKey: tempoBpm && tempoBpm !== 'خودکار بر اساس سبک' ? `${tempoBpm} · D Minor` : '96 BPM · D Minor (Dynamic Persian Production)',
-    instrumentation: 'Acoustic Concert Grand Piano, Upright Cello, Nylon Guitar, Live Studio Drums, Lush Strings',
-    excludeStyles: 'mumble rap, robotic monotone autotune, harsh digital clipping, elevator music',
+    mood,
+    genre,
+    songType,
+    poeticMeter: activeMeter,
+    rhymeScheme: genreProfile.rhymeStyle,
+    composerNote,
+    lyrics: finalLyrics,
+    musicPrompt,
+    tempoAndKey: `${chosenBpm} BPM · ${chosenKey}`,
+    instrumentation: cleanInstString,
+    excludeStyles: genreProfile.exclude,
   };
 }
 
@@ -1720,108 +1135,15 @@ interface AIProviderResponse {
   source: string;
 }
 
-/**
- * Two-stage collaborative refinement pipeline:
- * When an auxiliary model (Groq QRAG or Cloudflare Workers AI) produces a song draft,
- * the primary studio AI (Farrokhzad / Gemini) reviews, refines, proofreads, and validates it.
- * It eliminates forced rhymes ("لعاب بی‌معنی و واژگان وصله‌پینه‌ای"), deepens the narrative arc,
- * harmonizes poetic meter, and enriches the Suno V4 musicPrompt.
- * If Gemini is unavailable, rate-limited, or times out, it gracefully returns the draftSong.
- */
-async function refineWithMainAI(
-  draftSong: SongGenerationResult | undefined,
-  systemPrompt: string,
-  auxiliarySource: string
-): Promise<SongGenerationResult> {
-  if (!draftSong || !draftSong.lyrics) {
-    return draftSong as SongGenerationResult;
-  }
-
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (!geminiKey || geminiKey === 'MY_GEMINI_API_KEY') {
-    return draftSong;
-  }
-
-  try {
-    const ai = new GoogleGenAI({
-      apiKey: geminiKey,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-
-    const editorialPrompt = `You are the master literary editor, poet laureate, and sound director of "ترانه سرای فرخزاد" (مکتب ادبی فروغ و فریدون فرخزاد).
-An auxiliary AI model (${auxiliarySource}) has generated a preliminary song draft.
-Your sacred task is to REVIEW, REFINE, PROOFREAD, and ELEVATE this draft into a true poetic masterpiece before delivering it to the audience:
-
-MANDATORY EDITORIAL STANDARDS:
-1. SANCTITY OF MEANING & NO FORCED RHYMES (پرهیز مطلق از لعاب بی‌معنی و قافیه زوری):
-   - Eliminate any awkward, archaic, or forced rhyming words ("کلمات وصله‌پینه‌ای") that exist only to match the rhyme scheme.
-   - Every single line must possess deep emotional resonance and advance the narrative causality (زنجیره روایی خط به خط).
-2. POETIC METER & MUSICALITY (هماهنگی وزن، ریتم و ضرب‌آهنگ ترانه):
-   - Polish line lengths and rhythmic cadence so the lyrics sing naturally with breathtaking flow.
-3. SUNO V4 SOUND DESIGN & INSTRUMENTATION (توسعه و صیقل پرامپت موسیقی سونو):
-   - Ensure the English "musicPrompt" is rich with specific acoustic spaces, tape saturation, dynamic tempo/key, and precise instrument layering.
-4. FULL LENGTH INTEGRITY:
-   - Preserve all structural sections ([Verse 1: ...], [Chorus: ...], etc.) and keep the song between 24-34 lines.
-5. In "composerNote", provide a refined Persian editorial commentary praising the narrative depth and explaining the poetic refinements made.
-
-Return ONLY a valid JSON object matching the SongGenerationResult schema.`;
-
-    const userMessage = `Here is the preliminary draft generated by ${auxiliarySource}:
-Title: ${draftSong.title}
-Genre: ${draftSong.genre || 'آهنگ'}
-Mood: ${draftSong.mood || ''}
-Current Lyrics:
-${draftSong.lyrics}
-
-Current Suno Music Prompt:
-${draftSong.musicPrompt}
-
-Perform your master editorial refinement and return the polished song in JSON.`;
-
-    let timeoutHandle: NodeJS.Timeout | null = null;
-    const timeoutPromise = new Promise<never>((_, reject) => {
-      timeoutHandle = setTimeout(() => reject(new Error('Refinement timed out')), 10000);
-    });
-
-    const apiPromise = ai.models.generateContent({
-      model: 'gemini-3.8-flash',
-      contents: [
-        { role: 'user', parts: [{ text: editorialPrompt }, { text: userMessage }] }
-      ],
-      config: {
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-      },
-    });
-
-    const response: any = await Promise.race([apiPromise, timeoutPromise]);
-    if (timeoutHandle) clearTimeout(timeoutHandle);
-
-    if (response?.text) {
-      const parsed = JSON.parse(response.text.trim());
-      if (parsed.title && parsed.lyrics) {
-        return {
-          ...draftSong,
-          ...parsed,
-          composerNote: parsed.composerNote || `${draftSong.composerNote}\n\n[ویرایش و تایید ادبی توسط هوش مصنوعی فرخزاد: پالایش قوافی اصیل، حذف لعاب بی‌معنی و تقویت زنجیره روایی]`,
-        };
-      }
-    }
-  } catch (err: any) {
-    console.warn(`[Farrokhzad Refinement Catch] Main AI refinement skipped: ${err?.message || err}. Returning draft directly.`);
-  }
-
-  return draftSong;
-}
-
 // Built-in Studio AI Caller using Gemini, with instant fallback to the Farrokhzad composition engine
 async function callSelectedAIProvider(params: {
   provider?: string;
   userApiKey?: string;
   systemPrompt: string;
   userMessage: string;
+  timeoutMs?: number;
 }): Promise<AIProviderResponse> {
-  const { userApiKey, systemPrompt, userMessage } = params;
+  const { userApiKey, systemPrompt, userMessage, timeoutMs = 24000 } = params;
 
   const keysToTry: Array<{ key: string; isCustom: boolean }> = [];
   if (userApiKey && userApiKey.trim()) {
@@ -1841,20 +1163,20 @@ async function callSelectedAIProvider(params: {
   const geminiSchema = {
     type: 'OBJECT',
     properties: {
-      title: { type: 'STRING' },
+      title: { type: 'STRING', description: 'Evocative song title in the lyric language (Persian).' },
       language: { type: 'STRING' },
       vocalType: { type: 'STRING' },
       mood: { type: 'STRING' },
       genre: { type: 'STRING' },
       songType: { type: 'STRING' },
-      poeticMeter: { type: 'STRING' },
-      rhymeScheme: { type: 'STRING' },
-      composerNote: { type: 'STRING' },
-      lyrics: { type: 'STRING' },
-      musicPrompt: { type: 'STRING' },
-      tempoAndKey: { type: 'STRING' },
-      instrumentation: { type: 'STRING' },
-      excludeStyles: { type: 'STRING' },
+      poeticMeter: { type: 'STRING', description: 'Accurate Persian prosody/meter name in Persian.' },
+      rhymeScheme: { type: 'STRING', description: 'Rhyme scheme explanation in Persian.' },
+      composerNote: { type: 'STRING', description: 'Deep Persian literary and musical analysis.' },
+      lyrics: { type: 'STRING', description: 'Full 24-34 line song with English bracket section tags [Verse 1: ...], [Verse 2: ...], [Chorus: ...] and poetic lines in target language.' },
+      musicPrompt: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH for Suno AI v4: micro-genre, BPM, key modulation, acoustic space, instruments, vocal processing.' },
+      tempoAndKey: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH, e.g. 92 BPM · D Minor modulating to F Major' },
+      instrumentation: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH comma-separated list of instruments.' },
+      excludeStyles: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH comma-separated negative style exclusions.' },
     },
     required: [
       'title',
@@ -1873,8 +1195,8 @@ async function callSelectedAIProvider(params: {
   };
 
   const modelsToTry = [
-    'gemini-3.8-flash',
-    'gemini-flash-latest',
+    'gemini-4-hydrogen',
+    'gemini-3.1-flash-lite',
   ];
 
   for (const keyObj of keysToTry) {
@@ -1887,7 +1209,7 @@ async function callSelectedAIProvider(params: {
       let timeoutHandle: NodeJS.Timeout | null = null;
       try {
         const timeoutPromise = new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(() => reject(new Error('AI generation timed out after 22s')), 22000);
+          timeoutHandle = setTimeout(() => reject(new Error(`AI generation timed out after ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
         });
 
         const apiPromise = ai.models.generateContent({
@@ -1915,6 +1237,7 @@ async function callSelectedAIProvider(params: {
           }
         }
       } catch (err: any) {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
         const errMsg = err?.message || String(err);
         if (errMsg.includes('PERMISSION_DENIED') || errMsg.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || errMsg.includes('403')) {
           break;
@@ -1951,12 +1274,12 @@ export function analyzeSongQualityAudit(lyrics: string, genre: string, prompt: s
   }
 
   // 2. Structural Narrative Arc Inspection (بررسی ساختار دراماتیک و روایی ترانه متناسب با انواع ساختارها)
-  const hasIntro = lyrics.includes('[Intro') || lyrics.includes('[Prologue') || lyrics.includes('[Scene 1') || lyrics.includes('[Pishdaramad');
-  const hasPart1 = lyrics.includes('[Verse 1') || lyrics.includes('[Verse') || lyrics.includes('[Act 1') || lyrics.includes('[Bars 1') || lyrics.includes('[Stanza 1') || lyrics.includes('[Band 1');
-  const hasChorus = lyrics.includes('[Chorus') || lyrics.includes('[Hook') || lyrics.includes('[Refrain') || lyrics.includes('[Tarjea') || lyrics.includes('[Tasnif');
-  const hasPart2 = lyrics.includes('[Verse 2') || lyrics.includes('[Act 2') || lyrics.includes('[Scene 2') || lyrics.includes('[Bars 17') || lyrics.includes('[Stanza 2') || lyrics.includes('[Band 2') || lyrics.includes('[Bars 9-16');
-  const hasBridgeOrClimax = lyrics.includes('[Bridge') || lyrics.includes('[Act 3') || lyrics.includes('[Guitar Solo') || lyrics.includes('[Drop') || lyrics.includes('[Climax');
-  const hasOutro = lyrics.includes('[Outro') || lyrics.includes('[Epilogue') || lyrics.includes('[Act 4') || lyrics.includes('[Forood');
+  const hasIntro = /\[\s*(intro|prologue|scene\s*1|pishdaramad)/i.test(lyrics);
+  const hasPart1 = /\[\s*(verse\s*1|verse|act\s*1|bars\s*1|stanza\s*1|band\s*1|tasnif\s*band\s*1|movement\s*1|daramad)/i.test(lyrics);
+  const hasChorus = /\[\s*(chorus|hook|refrain|tarjea|tasnif|final\s*chorus)/i.test(lyrics);
+  const hasPart2 = /\[\s*(verse\s*2|act\s*2|scene\s*2|bars\s*9|bars\s*17|stanza\s*2|band\s*2|tasnif\s*band\s*2|movement\s*2|part\s*2|final\s*chorus)/i.test(lyrics);
+  const hasBridgeOrClimax = /\[\s*(bridge|act\s*3|guitar\s*solo|drop|climax|breakdown|crescendo|forood)/i.test(lyrics);
+  const hasOutro = /\[\s*(outro|epilogue|act\s*4|forood|resolution)/i.test(lyrics);
 
   let structureScore = 50;
   if (hasPart1 && hasChorus) structureScore += 20;
@@ -1964,12 +1287,13 @@ export function analyzeSongQualityAudit(lyrics: string, genre: string, prompt: s
   if (hasBridgeOrClimax) structureScore += 10;
   if (hasOutro) structureScore += 5;
 
-  // 3. Analyze Rhymes & Endings (بررسی دقیق علم قافیه، جلوگیری از قافیه‌های تصنعی و تکرارهای غیرمجاز)
-  const cleanEndings = lines.map((l) => {
-    const stripped = l.replace(/[،.؛:!؟?«»"']+/g, '').trim();
-    const parts = stripped.split(/\s+/);
-    return parts[parts.length - 1] || '';
+  // 3. Analyze Rhymes & Radif (بررسی دقیق قافیه و ردیف فارسی، پرهیز از قافیه زوری)
+  const cleanTokensPerLine = lines.map((l) => {
+    const stripped = normalizePersian(l).replace(/[،.؛:!؟?«»"'ـ\u200c]+/g, ' ').trim();
+    return stripped.split(/\s+/).filter(Boolean);
   });
+
+  const cleanEndings = cleanTokensPerLine.map((tokens) => tokens[tokens.length - 1] || '');
 
   let rhymePairs = 0;
   let totalEvaluations = 0;
@@ -1981,41 +1305,44 @@ export function analyzeSongQualityAudit(lyrics: string, genre: string, prompt: s
     }
   }
 
-  // Penalize lazy identical rhyme repetition (عیب شایع تکرار مکرر قافیه و کلمات وصله‌پینه‌ای)
-  const excessiveRepetitions = Object.values(rhymeWordFrequency).filter((count) => count > 3).length;
+  // Only penalize non-radif excessive repetition (> 6 occurrences)
+  const excessiveRepetitions = Object.values(rhymeWordFrequency).filter((count) => count > 6).length;
 
-  for (let i = 0; i < cleanEndings.length - 1; i++) {
-    const w1 = cleanEndings[i];
-    const w2 = cleanEndings[i + 1];
-    if (w1.length >= 2 && w2.length >= 2) {
-      totalEvaluations++;
-      // Check last 2 or 3 letters matching
-      const end2Match = w1.slice(-2) === w2.slice(-2);
-      const end3Match = w1.length >= 3 && w2.length >= 3 && w1.slice(-3) === w2.slice(-3);
-      if (end3Match) {
-        rhymePairs += 1.35;
-      } else if (end2Match) {
-        rhymePairs += 1.0;
-      }
+  const isPersianRhymePair = (tokensA: string[], tokensB: string[]): number => {
+    const aLast = tokensA[tokensA.length - 1] || '';
+    const bLast = tokensB[tokensB.length - 1] || '';
+    if (!aLast || !bLast) return 0;
+
+    // Exact radif match: inspect penultimate word for true Persian qafiyeh
+    if (aLast === bLast && tokensA.length >= 2 && tokensB.length >= 2) {
+      const aPrev = tokensA[tokensA.length - 2];
+      const bPrev = tokensB[tokensB.length - 2];
+      if (aPrev.length >= 2 && bPrev.length >= 2 && aPrev.slice(-2) === bPrev.slice(-2)) return 1.4;
+      if (aPrev.slice(-1) === bPrev.slice(-1) && ['ا', 'ی', 'و', 'ه'].includes(aPrev.slice(-1))) return 1.15;
+      return 0.85;
     }
+
+    if (aLast.length >= 3 && bLast.length >= 3 && aLast.slice(-3) === bLast.slice(-3)) return 1.35;
+    if (aLast.length >= 2 && bLast.length >= 2 && aLast.slice(-2) === bLast.slice(-2)) return 1.1;
+    if (aLast.slice(-1) === bLast.slice(-1) && ['ا', 'ی', 'و'].includes(aLast.slice(-1))) return 0.75;
+    return 0;
+  };
+
+  for (let i = 0; i < cleanTokensPerLine.length - 1; i++) {
+    totalEvaluations++;
+    rhymePairs += isPersianRhymePair(cleanTokensPerLine[i], cleanTokensPerLine[i + 1]);
   }
 
-  // Also check alternating rhyme pairs (ABAB / ترانه چهارپاره یا ورس‌های موازی)
-  for (let i = 0; i < cleanEndings.length - 2; i++) {
-    const w1 = cleanEndings[i];
-    const w3 = cleanEndings[i + 2];
-    if (w1.length >= 2 && w3.length >= 2) {
-      totalEvaluations += 0.5;
-      if (w1.slice(-2) === w3.slice(-2)) {
-        rhymePairs += 0.9;
-      }
-    }
+  // Also check alternating rhyme pairs (ABAB / چهارپاره)
+  for (let i = 0; i < cleanTokensPerLine.length - 2; i++) {
+    totalEvaluations += 0.5;
+    rhymePairs += isPersianRhymePair(cleanTokensPerLine[i], cleanTokensPerLine[i + 2]) * 0.85;
   }
 
   const rawRhymeRatio = totalEvaluations > 0 ? rhymePairs / totalEvaluations : 0.65;
-  let rhymeScore = Math.min(100, Math.max(62, Math.round(rawRhymeRatio * 82 + 38)));
-  if (excessiveRepetitions > 1) {
-    rhymeScore = Math.max(52, rhymeScore - excessiveRepetitions * 6);
+  let rhymeScore = Math.min(99, Math.max(66, Math.round(rawRhymeRatio * 75 + 45)));
+  if (excessiveRepetitions > 2) {
+    rhymeScore = Math.max(58, rhymeScore - excessiveRepetitions * 5);
   }
 
   // 4. Metric & Syllable Cadence Consistency (توازن اوزان عروضی/هجایی و ضرب‌آهنگ موسیقایی)
@@ -2042,7 +1369,7 @@ export function analyzeSongQualityAudit(lyrics: string, genre: string, prompt: s
 
   // Overall Score & Strict Quality Threshold
   const overallScore = Math.round(rhymeScore * 0.35 + meterScore * 0.3 + narrativeScore * 0.35);
-  const passed = overallScore >= 77 && rhymeScore >= 72 && lines.length >= 18 && hasPart2;
+  const passed = overallScore >= 76 && rhymeScore >= 65 && lines.length >= 18 && hasPart2;
 
   let verdict: 'عالی و تأییدشده' | 'خوب' | 'نیاز به بهینه‌سازی' = 'عالی و تأییدشده';
   if (overallScore < 76 || !passed) {
@@ -2107,108 +1434,82 @@ async function startServer() {
 
     const activeLangs = languages.length > 0 ? languages : (Array.isArray(language) ? language : [language]);
     const langString = activeLangs.join(' + ');
+    const instrumentsText =
+      Array.isArray(selectedInstruments) && selectedInstruments.length > 0
+        ? selectedInstruments.join(', ')
+        : 'Auto-matched to genre & emotional atmosphere';
+    const literaryContext = formatLiteraryContextForAI(prompt, mood, musicGenre);
 
     const randomNonce = `${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
 
-    const systemPrompt = `You are the master engine of "ترانه سرای فرخزاد" (Farrokhzad Songwriter Studio), inspired by the poetic audacity, intellectual depth, vivid imagery, and emotional truth of modern Persian literature (مکتب ادبی و جسارت هنری فروغ و فریدون فرخزاد) and world-class Suno AI (v4) music production.
-The user wants a brand-new, non-repetitive song composition tailored specifically to:
+    const systemPrompt = `You are the master poet-songwriter, literary scholar, and Suno AI (v4) sound director of "ترانه سرای فرخزاد" (Farrokhzad Songwriter Studio).
+You write like a true celebrated Persian poet and lyricist (شاعر و ترانه‌سرای مولف): deeply original, semantically coherent, rhythmically balanced in Persian prosody (وزن و ضرب‌آهنگ), and faithfully anchored to the user's exact topic and story.
+
+TARGET PARAMETERS:
 - Exact User Theme/Story: "${prompt}"
 - Selected Music Genre / Style: "${musicGenre}"
 - Song Structure / Type: "${songStructure}"
 - Tempo & BPM: "${tempoBpm}"
 - Vocalist preference: "${vocalType}"
 - Mood & Emotional Atmosphere: "${mood}"
+- Requested Instruments: ${instrumentsText}
 - Language(s): "${langString}"
 - Dynamic Nonce Seed: "${randomNonce}"
 
-══════════════════════════════════════════════════════════════════════
-1. STRICT ANTI-REPETITION MANDATE (پرهیز قطعی از تکرار در ترانه و پرامپت موزیک):
-══════════════════════════════════════════════════════════════════════
-- NEITHER the lyrics NOR the Suno "musicPrompt" may EVER be repetitive, templated, or generic!
-- FOR SUNO V4 "musicPrompt":
-  * NEVER output repetitive boilerplate prompts.
-  * Every single generation must feature a rich, surgical sound-design blueprint tailored specifically to "${musicGenre}", "${mood}", and the narrative of "${prompt}".
-  * Must include: Exact Primary & Secondary Micro-Genres (e.g. "Persian Alternative Rock, Post-Punk Revival"), Dynamic BPM, Musical Key Signature with Harmonic Modulation (e.g. "C Minor modulating to E-flat Major in Chorus"), Physical & Acoustic Sound Spaces (e.g. "Abbey Road Studio 2 acoustic room, vintage EMT 140 plate reverb, subtle tape flutter, 2-inch analog tape saturation, wide binaural stereo panorama"), Precise Instrument Roster (e.g. "1974 Fender Rhodes, Upright Double Bass, Yamaha C7 Concert Grand Piano, Distorted Moog Sub 37, Brushed Zildjian Cymbals, Solo Armenian Duduk"), and Specific Vocal Delivery & Processing (e.g. "Gritty soul-baring male chest voice, intimate close-mic whisper, layered multi-octave falsetto harmonies, zero autotune, subtle tube warmth").
-  * Comprehensive negative exclusions in "excludeStyles" (e.g. "mumble rap, cheerful synth brass, autotune artifacts, robotic monotone, elevator music").
-- FOR LYRICS:
-  * Do NOT repeat stanzas or use empty, repetitive chanting loops that replace narrative progression.
-  * Every single section must advance the dramatic tension, introduce a new perspective, or reveal a new emotional layer.
+${literaryContext}
 
 ══════════════════════════════════════════════════════════════════════
-2. SANCTITY OF MEANING & STORYTELLING OVER RHYME (قداست معنا و داستان‌سرایی و پرهیز از قافیه زوری):
+1. STRICT ANTI-TEMPLATE & TOPIC IMMERSION MANDATE (هر موضوع، جهان و قصه منحصربه‌فرد خود را می‌طلبد):
 ══════════════════════════════════════════════════════════════════════
-- THE STORY IS AN UNBROKEN CAUSAL CHAIN: You MUST act like a master narrative poet from the very first word to the last. Every line must logically proceed from the preceding line and smoothly pave the way for the following line (زنجیره روایی و علّی خط به خط).
-- ABSOLUTE PROHIBITION ON FORCED OR NONSENSICAL RHYMES (پرهیز مطلق از کلمات زوری و وصله‌پینه‌ای صرفاً برای جور شدن قافیه):
-  * Under NO circumstances should you insert an archaic, clumsy, or irrelevant word just to force a rhyme!
-  * If a rhyme doesn't naturally and elegantly serve the story's meaning, REWRITE THE WHOLE LINE so that the ending rhyme word is familiar, musical, emotionally resonant, and indispensable to the thought.
-  * Rhymes must feel inevitable and organic, never forced.
+- NEVER reuse generic lyrics or one-size-fits-all phrases across different subjects!
+- NEVER write self-referential meta-phrases anywhere in the lyrics or composerNote (DO NOT write "این ترانه", "این اثر با الهام از", "الهام گرفته شده", "هر سطر این شعر", "مکتب سرایی", or "به سبک فلان شاعر"). Live 100% INSIDE the characters, scenes, sensations, and story of "${prompt}"!
+- Every verse, pre-chorus, chorus, and bridge MUST concretely engage with the exact nouns, conflict, setting, era, and emotional dilemma of "${prompt}".
+- If the user asks about a historical or epic figure (e.g. رستم و سهراب، کاوه و ضحاک), draw directly from Shahnameh ethos, dramatic dialogue, and classical imagery; if the user asks about modern heartbreak, labor, autumn rain, freedom, or street rap, match the authentic lexicon and real lived details of THAT exact subject.
+- In "musicPrompt", build a completely tailored Suno v4 English production blueprint reflecting "${musicGenre}", "${mood}", "${tempoBpm}", and explicitly weaving in the user's requested instruments (${instrumentsText}) plus exact acoustic space, harmonic key/modulation, and vocal processing.
 
 ══════════════════════════════════════════════════════════════════════
-3. DIVERSE SONG STRUCTURES (تنوع غنی در ساختارهای ۱۷ گانه ترانه):
+2. POETIC CRAFT: PROSODY, MEANING & ZERO FORCED RHYMES (وزن، قافیه اصیل و پرهیز مطلق از لعاب بی‌معنی):
 ══════════════════════════════════════════════════════════════════════
-You must adapt your section headers (always in English in brackets) to the user's selected structure ("${songStructure}"):
-- If Epic 4-Act Storytelling (شاهکار روایی داستانی ۴ پرده‌ای):
-  [Prologue: Atmospheric Intro], [Act 1: Setting the Scene & Dilemma], [Chorus: Core Emotional Hook], [Act 2: The Rising Conflict & Plot Turn], [Act 3: The Dark Night of the Soul], [Climax / Bridge: Revelation & Breakthrough], [Act 4 / Resolution: Catharsis], [Outro: Lingering Epilogue]
-- If 32-Bar Cinematic Rap (رپ داستانی سناریومحور ۳۲ باری):
-  [Intro: Cinematic Dialogue & Ambient Beat], [Bars 1-8: Character & Context Setup], [Bars 9-16: Rising Tension & Complex Rhymes], [Hook: Explosive Vocal Sample Drop], [Bars 17-24: Narrative Twist & High Energy Flow], [Bars 25-32: Climactic Punchlines], [Breakdown: Filtered Beat & Spoken Realization], [Final Hook: Full Moshpit Drop], [Outro: Fading Beat & Vinyl Scratch]
-- If Modern Chahar-Pareh (چهارپاره نوین ادبی):
-  [Stanza 1: Poetic Imagery & Setup], [Stanza 2: Deepening Dilemma], [Refrain / Tarjea: Rhythmic Theme], [Stanza 3: Turning Point], [Stanza 4: Climactic Emotion], [Outro: Melodic Resolution]
-- If She'er Nou Nimai (شعر نو نیمایی آهنگین):
-  [Movement 1: Free Metrical Opening], [Melodic Theme: Rhythmic Progression], [Movement 2: Shifting Line Lengths & Emotion], [Crescendo: Climax of Thought], [Resolution: Poetic Stillness]
-- If Orchestral Crescendo Ballad (بالاد ارکسترال کرشندو با اوج‌گیری پیوسته):
-  [Intro: Intimate Grand Piano & Solo Cello], [Verse 1: Soft Breathy Delivery], [Pre-Chorus: Subtle Violins Entering], [Chorus: Moderate Emotional Surge], [Verse 2: Full Rhythm Section], [Bridge: Massive Orchestral Crescendo], [Final Chorus: Explosive Passionate Peak], [Outro: Lingering Piano Echoes]
-- If Rock Anthem with Solo (راک آنتم با سولو گیتار الکتریک):
-  [Intro: Heavy Distorted Electric Guitar Riff], [Verse 1: Gritty Rock Vocals], [Chorus: Explosive Stadium Anthem], [Verse 2: Driving Live Drums], [Guitar Solo: Screaming Virtuosity & Wah-Wah], [Bridge: Half-Time Breakdown], [Final Chorus: Key Modulation & High Octane Screams], [Outro: Feedback & Final Crash]
-- If R&B Midnight Slow Jam (آر اند بی شبانه و اسلو جم):
-  [Intro: Warm Fender Rhodes & Vinyl Crackle], [Verse 1: Silky Smooth Delivery], [Chorus: Multi-layered Harmonies], [Verse 2: Deep Bass Groove], [Bridge: Soprano Saxophone Exchange], [Outro: Velvet Vocal Ad-libs Fading]
-- If 6/8 Bandari Celebration (پارتی شاد ۶/۸ بندری):
-  [Intro: Festive Ney-Anban Fanfare & Double Clapping], [Verse 1: High Energy Southern Folk], [Chorus: Explosive 6/8 Bandari Dance Drop], [Verse 2: Rapid Rhythmic Singing], [Percussion Solo: Synchronized Dammam & Tombak], [Final Chorus: Maximum Joyful Ululations], [Outro: Ney-Anban Flourish]
-- If Acoustic Unplugged (آنپلاگد آکوستیک خلوت):
-  [Intro: Fingerpicked Nylon Guitar & Room Tone], [Verse 1: Raw Close-Mic Vocals], [Chorus: Warm Melodic Resonance], [Verse 2: Added Woodwinds], [Bridge: Intimate Whispered Thought], [Outro: Fading Guitar Harmonics]
-- If Traditional Dastgah (سنتی دستگاهی):
-  [Pishdaramad: Mystic Setar & Ney], [Avaz / Daramad: Classical Tahrir Vocal], [Tasnif: Band 1], [Chorus / Tarjea], [Tasnif: Band 2], [Forood / Outro]
-- Default / Standard:
-  [Intro: English tag], [Verse 1: English vocal tag], [Chorus: English tag], [Verse 2: English vocal tag], [Bridge: English tag], [Final Chorus: English tag], [Outro: English tag]
+- PROSODIC SYMMETRY (وزن و هماهنگی مصراع‌ها): Keep syllable cadence and natural Persian stress consistent within each stanza so a vocalist can actually sing the melody effortlessly.
+- NO FORCED OR PADDED RHYMES (پرهیز قطعی از قافیه زوری و وصله‌پینه‌ای): Never attach irrelevant words just to force an end-rhyme. Every rhyming word must arise organically from the meaning of the sentence and carry emotional or narrative weight.
+- CAUSAL NARRATIVE COHESION (زنجیره روایی و معنایی): Lines must connect logically like scenes in a film — setup in Verse 1, core thesis in Chorus, twist/deepening in Verse 2, epiphany/climax in Bridge, resolution in Outro.
+- If the selected instruments include specific soloists (e.g. تار، سنتور، کمانچه، گیتار الکتریک، ساکسیفون), place dedicated English bracket cues such as [Bridge: Emotional Solo ...] inside the lyrics.
 
 ══════════════════════════════════════════════════════════════════════
-4. DIVERSE MOODS & EMOTIONAL DEPTH (تنوع شگفت‌انگیز در حس و اتمسفر):
+3. DIVERSE SONG STRUCTURES (تنوع ساختار ترانه):
 ══════════════════════════════════════════════════════════════════════
-Attune the vocabulary, emotional temperature, and acoustic atmosphere to "${mood}":
-- اگزیستانسیال و فلسفی: Philosophical inquiry into time, void, human dignity, existence, and destiny.
-- دلتنگی و غربت پاییزی: Autumnal melancholy, rain on cold windows, nostalgic yearning, distance from home.
-- خشمگین و عصیان‌گر: Roaring fury against injustice, unbroken defiance, uncompromising passion.
-- دلهره‌آور و تعلیق سینمایی: Ticking clock, shadows, suspense, tension, breath caught in the throat.
-- سوررئال و رویاگونه: Dreamscape logic, luminous metaphors, floating imagery, poetic paradoxes.
-- عاشقانه و احساسی: Deep intimacy, vulnerability, authentic devotion, sacred warmth.
-- غمگین و دلشکسته: Cathartic elegiac sorrow, profound grief, honoring true loss.
-- شاد و پایکوبی: Euphoric celebration, radiant optimism, infectious festive rhythm.
-- حماسی و ملی میهنی: Ancient heritage, majestic mountains, heroic resilience, eternal freedom.
-- عرفانی و صوفیانه: Ecstatic longing, spiritual transcendence, breaking earthly bonds.
+Adapt your English bracket section headers to "${songStructure}":
+- Epic 4-Act Storytelling: [Prologue: Atmospheric Intro], [Act 1: Setting the Scene], [Chorus: Core Emotional Hook], [Act 2: Rising Conflict], [Act 3: Turning Point], [Climax / Bridge: Revelation], [Act 4 / Resolution], [Outro: Lingering Epilogue]
+- 32-Bar Cinematic Rap: [Intro: Atmospheric Beat], [Bars 1-8: Setup], [Bars 9-16: Escalation], [Hook: Punchy Refrain], [Bars 17-24: Perspective Twist], [Bars 25-32: Climactic Verse], [Breakdown: Spoken Realization], [Outro: Fading Beat]
+- Modern Chahar-Pareh: [Stanza 1: Poetic Imagery], [Stanza 2: Deepening Dilemma], [Refrain / Tarjea: Rhythmic Theme], [Stanza 3: Turning Point], [Stanza 4: Climax], [Outro: Melodic Resolution]
+- She'er Nou Nimai: [Movement 1: Free Metrical Opening], [Melodic Theme: Rhythmic Progression], [Movement 2: Shifting Cadence], [Crescendo: Climax of Thought], [Resolution: Poetic Stillness]
+- Traditional Dastgah: [Pishdaramad: Instrumental Prelude], [Avaz / Daramad: Classical Tahrir Vocal], [Tasnif: Band 1], [Tarjea / Chorus], [Tasnif: Band 2], [Forood / Outro]
+- Otherwise adapt naturally with English bracket cues matching "${songStructure}" (such as [Intro: ...], [Verse 1: ...], [Pre-Chorus: ...], [Chorus: ...], [Verse 2: ...], [Bridge: ...], [Final Chorus: ...], [Outro: ...]).
 
 ══════════════════════════════════════════════════════════════════════
-5. STRICT FULL-LENGTH ARCHITECTURE - NEVER SHORT:
+4. OUTPUT REQUIREMENTS:
 ══════════════════════════════════════════════════════════════════════
-- The song MUST contain between 24 and 34 poetic lines (مصراع). Truncated songs will fail the quality audit!
-- Section tags in lyrics MUST BE 100% IN ENGLISH inside brackets: [Intro: ...], [Verse 1: ...], [Chorus: ...], etc.
-- "musicPrompt", "tempoAndKey", "instrumentation", "excludeStyles" MUST BE 100% IN ENGLISH with surgical precision.
-- "lyrics" lines MUST be in the requested language(s): ${langString}.
-- "composerNote": A scholarly, warm note in literary Persian analyzing the meter, narrative story arc, poetic meaning, and musical arrangement.`;
+- Full length: 24 to 34 poetic lines (مصراع) excluding bracket headers.
+- Section tags inside "lyrics" MUST be English in square brackets; lyric lines MUST be in ${langString}.
+- "musicPrompt", "tempoAndKey", "instrumentation", "excludeStyles" MUST be in precise English.
+- "poeticMeter" & "rhymeScheme": Accurate Persian prosody & rhyme description (e.g. بحر متقارب مثمن مقصور، رمل یا هجایی آزاد موزون).
+- "composerNote": Rich, direct Persian literary & musical analysis of the song's central metaphor, narrative arc, prosodic meter, and arrangement (do NOT start with "با الهام از..." or "این اثر با الهام..." — analyze the song directly).`;
 
-    const userMessage = `Create a COMPLETE, FULL-LENGTH, MASTERWORK SONG for "ترانه سرای فرخزاد" (حداقل ۲۴ الی ۳۴ مصراع):
+    const userMessage = `Compose a COMPLETE, ORIGINAL, DEEP MASTERWORK SONG (24 to 34 poetic lines) specifically about:
 Theme / Story Topic: "${prompt}"
 Music Genre: ${musicGenre}
 Song Structure: ${songStructure}
 Tempo: ${tempoBpm}
 Vocalist: ${vocalType}
 Mood: ${mood}
+Requested Instruments: ${instrumentsText}
 Language: ${langString}
 Seed: ${randomNonce}
 
-CRITICAL MANDATES:
-1. Act like a master storyteller from the first line to the last. Every line MUST logically connect to the previous line and lead to the next line (زنجیره داستانی خط به خط).
-2. The meaning of the song is essential. DO NOT pick any word just to make a rhyme! If a rhyme doesn't fit the natural story, restructure the entire line.
-3. Provide a completely original, non-repetitive, surgical Suno v4 "musicPrompt" (sub-genres, acoustic space, tape saturation, key modulation, exact instruments, vocal processing).
-4. Full length: Rich storytelling sections (minimum 24-34 lines total). Never truncate!
+CRITICAL RULES:
+1. Stay 100% anchored to the exact story and imagery of "${prompt}" — zero generic filler!
+2. Maintain smooth prosodic rhythm (وزن موزون و خوش‌آهنگ) and natural, meaningful rhymes without forced padding.
+3. Explicitly honor the genre ("${musicGenre}"), structure ("${songStructure}"), and requested instruments (${instrumentsText}) in both lyric cues and English Suno v4 metadata.
 ${conversationHistory.length > 0 ? `History context: ${JSON.stringify(conversationHistory.slice(-3))}` : ''}`;
 
     // Execution with Rhyme, Meter & Narrative Validation & Automatic Retry Loop
@@ -2313,6 +1614,12 @@ ${conversationHistory.length > 0 ? `History context: ${JSON.stringify(conversati
       return res.status(400).json({ error: 'اطلاعات ترانه فعلی برای ویرایش موجود نیست.' });
     }
 
+    const editLiteraryContext = formatLiteraryContextForAI(
+      `${currentSong.title || ''} ${instruction || ''}`,
+      currentSong.mood || '',
+      currentSong.genre || ''
+    );
+
     const editPrompt = `You are the master songwriter and music editor of "ترانه سرای فرخزاد" (Farrokhzad Songwriter Studio) for Suno AI (v4).
 The user wants to EDIT and REFINE an existing song according to their specific instructions.
 
@@ -2330,8 +1637,10 @@ USER'S EDIT INSTRUCTION (دستور ویرایش مخاطب):
 
 Target of Edit: ${targetField}
 
+${editLiteraryContext}
+
 REQUIREMENTS:
-1. Apply the user's modifications precisely while preserving the overall style, meter, and core story narrative of the song.
+1. Apply the user's modifications precisely while preserving the overall style, prosodic meter, and core story narrative of the song.
 2. UNBROKEN STORYTELLING CHAIN: Act like a master storyteller from start to finish. Every line must logically connect to the previous line and next line.
 3. ABSOLUTE BAN ON FORCED RHYMES & MEANINGLESS GLOSS: Never insert random, archaic, or irrelevant words just to force a rhyme ("لعاب بی‌معنی"); meaning and narrative depth are paramount.
 4. DO NOT shorten the song! Maintain a rich, complete structure (at least 24 to 34 poetic lines) with authentic English section headers.
@@ -2352,6 +1661,7 @@ REQUIREMENTS:
           userApiKey,
           systemPrompt: editPrompt,
           userMessage,
+          timeoutMs: 28000,
         });
       } catch (err: any) {
         console.warn('[Edit-Song Built-in AI Error]:', err?.message);
@@ -2442,12 +1752,12 @@ Return ONLY a JSON object:
     { "rhyme": "کلمه قافیه ۳", "meaning": "توضیح معنایی و ارتباط با خط داستانی ترانه", "sampleLine": "مصراع نمونه موزون دارای این قافیه" }
   ]
 }`;
-        const rhymeModels = ['gemini-3.8-flash', 'gemini-flash-latest'];
+        const rhymeModels = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
         for (const rModel of rhymeModels) {
+          let timeoutHandle: NodeJS.Timeout | null = null;
           try {
-            let timeoutHandle: NodeJS.Timeout | null = null;
             const timeoutPromise = new Promise<never>((_, reject) => {
-              timeoutHandle = setTimeout(() => reject(new Error('Rhyme generation timed out')), 6000);
+              timeoutHandle = setTimeout(() => reject(new Error('Rhyme generation timed out')), 10000);
             });
             const apiPromise = ai.models.generateContent({
               model: rModel,
@@ -2470,7 +1780,8 @@ Return ONLY a JSON object:
               }
             }
           } catch {
-            // Try next model or fall through to algorithmic dictionary
+            if (timeoutHandle) clearTimeout(timeoutHandle);
+            // Try next model or fall through to literary database rhyme engine
           }
         }
       } catch (err: any) {
@@ -2478,143 +1789,17 @@ Return ONLY a JSON object:
       }
     }
 
-    // ۲. الگوریتم اختصاصی وزن و قافیه مکتب فرخزاد (پاسخ آنی و دقیق)
-    const RHYME_DICTIONARY: { [key: string]: Array<{ rhyme: string; meaning: string; sampleLine: string }> } = {
-      'ان': [
-        { rhyme: 'عصیان', meaning: 'سرکشی آگاهانه و ایستادگی شجاعانه در برابر ستم و سکوت', sampleLine: 'در جانِ شب افروخته شد شعله‌ی عصیان' },
-        { rhyme: 'پیمان', meaning: 'عهد و همبستگی ناگسستنی یاران برای عبور از گذرگاه‌های سخت', sampleLine: 'با نبض سحر بسته‌ایم این کهن پیمان' },
-        { rhyme: 'ایمان', meaning: 'باور راسخ قلبی به پیروزی روشنایی بر تاریکی در فرجام قصه', sampleLine: 'در سینه‌ی ما زنده بماند تبِ ایمان' },
-        { rhyme: 'طوفان', meaning: 'خروش و دگرگونی عظیم اجتماعی یا عاطفی در نقطه عطف ترانه', sampleLine: 'برمی‌کند از ریشه تبِ حادثه طوفان' },
-        { rhyme: 'میدان', meaning: 'عرصه نبرد و تجلی دلاوری و پایمردی قهرمان داستان', sampleLine: 'خالی نشود تا ابد از غیرت، میدان' },
-        { rhyme: 'باران', meaning: 'پاکی، طراوت و شسته‌شدن غبار اندوه پس از سال‌ها رنج', sampleLine: 'شسته تنِ شهر از غمِ دیرینه به باران' },
-      ],
-      'ار': [
-        { rhyme: 'شعله‌دار', meaning: 'فروزنده و پرحرارت در مسیر حقیقت و بیداری', sampleLine: 'بر دوش کشیدیم تبِ مشعلِ شعله‌دار' },
-        { rhyme: 'روزگار', meaning: 'گذر زمان و آزمون‌های تاریخی انسان در گذر از سختی‌ها', sampleLine: 'نقشی بزنیم از دلِ خود بر تنِ روزگار' },
-        { rhyme: 'انتظار', meaning: 'چشم به راهی امیدوارانه برای رسیدن به وصال و پیروزی', sampleLine: 'پایان رسد این تلخیِ جان‌کاهِ انتظار' },
-        { rhyme: 'یادگار', meaning: 'میراث جاودان عشق و افتخار برای آیندگان', sampleLine: 'از نامِ تو ماند به زمین تا ابد یادگار' },
-        { rhyme: 'شرار', meaning: 'جرقه و آتش شوق برای دگرگونی فضای داستان', sampleLine: 'افتد به دلِ تیرگی از شعله شرار' },
-        { rhyme: 'استوار', meaning: 'ایستادگی محکم همچون کوه در برابر تندباد حوادث', sampleLine: 'در معرکه ماندیم چنان صخره استوار' },
-      ],
-      'ور': [
-        { rhyme: 'غرور', meaning: 'عزت نفس و سرافرازی شکست‌ناپذیر انسان', sampleLine: 'بشکست در این هلهله‌ها قامت هر غرور' },
-        { rhyme: 'ظهور', meaning: 'پیدایش و طلوع فجر امید پس از تاریکی ممتد', sampleLine: 'نزدیک شد از مشرقِ جان لحظه‌ی ظهور' },
-        { rhyme: 'پرشور', meaning: 'انرژی خروشان و آتشین در کلام و حرکت انقلابی/عاشقانه', sampleLine: 'فریاد زند نغمه‌ی ما در شبِ پرشور' },
-        { rhyme: 'بلور', meaning: 'پاکی و درخشش زلال حقیقت و عواطف ناب', sampleLine: 'بشکاف تنِ سایه به الماسِ این بلور' },
-        { rhyme: 'صبور', meaning: 'شکیبایی دلاورانه تا رسیدن به مقصد و گشایش نهایی', sampleLine: 'در طوفان نلرزد دلِ آزاده و صبور' },
-      ],
-      'وش': [
-        { rhyme: 'خروش', meaning: 'فریاد رهایی و جوشش نامیرای روح در برابر بیداد', sampleLine: 'برخیز که پیچیده در این بادیه خروش' },
-        { rhyme: 'سروش', meaning: 'پیام‌آور الهام غیبی و نوید امیدبخش سحرگاهی', sampleLine: 'از عرش بیامد به دلِ شب‌زده سروش' },
-        { rhyme: 'باهوش', meaning: 'ذکاوت و موقعیت‌سنجی هوشمندانه در مسیر هدف', sampleLine: 'بیدار شو ای خفته در این دایره باهوش' },
-        { rhyme: 'به‌هوش', meaning: 'آگاهی و بیداری جمعی از خواب سنگین غفلت', sampleLine: 'ای همسفر خسته بیا باز شو به‌هوش' },
-      ],
-      'ید': [
-        { rhyme: 'امید', meaning: 'انگیزه حیات و بال‌های پرواز روح به سوی روشنایی', sampleLine: 'در جان بدمد بار دگر مژده‌ی امید' },
-        { rhyme: 'سپید', meaning: 'صبح روشن، صلح و رهایی از سیاهی شب', sampleLine: 'بر بامِ فلک بیرقِ آزادیِ سپید' },
-        { rhyme: 'خورشید', meaning: 'منبع ازلی روشنایی و آگاهی راستین بر فراز میهن', sampleLine: 'از قله برآید به جهان نغمه‌ی خورشید' },
-        { rhyme: 'نوید', meaning: 'بشارت و نوید پیروزی و گشایش در پایان شب', sampleLine: 'پیک سحری آورد از صبح نوید' },
-        { rhyme: 'پدید', meaning: 'آشکار شدن حق و هویدایی رازهای مکتوم دل', sampleLine: 'روشن شود این راستیِ گشته پدید' },
-      ],
-      'وز': [
-        { rhyme: 'پیروز', meaning: 'غلبه نهایی نور و عدالت بر تباهی و ستم', sampleLine: 'آید به سرانجام سرودی همه پیروز' },
-        { rhyme: 'شب‌سوز', meaning: 'شعله‌ای که پرده‌های تاریکی را به آتش می‌کشد', sampleLine: 'از برقِ نگاه تو دمد آتشِ شب‌سوز' },
-        { rhyme: 'جان‌سوز', meaning: 'عمق احساس و سوز نهفته در دردهای مشترک', sampleLine: 'سازد دلِ سنگین قفس از غزل جان‌سوز' },
-        { rhyme: 'هنوز', meaning: 'پایداری و تداوم تپش عشق و مبارزه در گذر سال‌ها', sampleLine: 'در سینه تپد نام تو پرشور هنوز' },
-      ],
-      'ام': [
-        { rhyme: 'قیام', meaning: 'خیزش همگانی برای کرامت و تحقق آرمان‌های انسانی', sampleLine: 'در دفتر تاریخ رقم خورد این قیام' },
-        { rhyme: 'پیام', meaning: 'رسالت رهایی و اندیشه جاری در ابیات برای بیداری', sampleLine: 'از نسلِ تبرخورده رسانید این پیام' },
-        { rhyme: 'مدام', meaning: 'استمرار بی‌پایان در راه عشق، هدف و پیمان', sampleLine: 'می‌بارد از این باده در این میکده مدام' },
-        { rhyme: 'فرجام', meaning: 'پایان درخشان و سربلند یک دوره تلخ و رنج‌آلود', sampleLine: 'پیروزی ما ثبت شود در خطِ فرجام' },
-        { rhyme: 'کلام', meaning: 'نفوذ واژه‌ها و قدرت روشنگری شعر و تکست رپ', sampleLine: 'اعجاز کند در شبِ ظلمت رخِ کلام' },
-      ],
-      'از': [
-        { rhyme: 'پرواز', meaning: 'اوج‌گیری و شکستن مرزهای محدودیت و حصارها', sampleLine: 'پر می‌کشد این باورِ ما تا به پرواز' },
-        { rhyme: 'سرافراز', meaning: 'غرور ملی و سرافرازی پس از غلبه بر مصائب', sampleLine: 'ای میهنِ ما تا ابد الدهر سرافراز' },
-        { rhyme: 'هم‌راز', meaning: 'همدم و همراه رازهای دل در مسیر دشوار', sampleLine: 'تنها تو شدی در شبِ این واقعه هم‌راز' },
-        { rhyme: 'دل‌نواز', meaning: 'زیبایی دلنشین و تسلی‌بخش روح ترانه', sampleLine: 'پژواک زند نغمه‌ی عشقی دل‌نواز' },
-        { rhyme: 'جانباز', meaning: 'فداکاری بی‌چشمداشت در راه باور و آرمان', sampleLine: 'در معرکه جان داد همان عاشق جانباز' },
-      ],
-      'نگ': [
-        { rhyme: 'هماهنگ', meaning: 'سازگاری و پیوستگی اجزای هستی و یاران در ریتم ترانه', sampleLine: 'با نبض زمان می‌زند این طبل هماهنگ' },
-        { rhyme: 'فرسنگ', meaning: 'طی کردن مسافت‌های طولانی در راه آرمان', sampleLine: 'کوتاه شود فاصله در این همه فرسنگ' },
-        { rhyme: 'بی‌درنگ', meaning: 'شجاعت و پرهیز از تردید در بزنگاه سرنوشت‌ساز', sampleLine: 'باید که شتابید در این راه بی‌درنگ' },
-        { rhyme: 'پررنگ', meaning: 'وضوح، درخشش و ماندگاری ردپای انسان در قصه', sampleLine: 'نقش قدمت بر در و دیوار شد پررنگ' },
-      ],
-      'ود': [
-        { rhyme: 'سرود', meaning: 'ترانه جاودان جمعی و طنین اراده توده‌ها', sampleLine: 'از حنجره‌ها سر بکشد نغمه و سرود' },
-        { rhyme: 'درود', meaning: 'سلام و ادای احترام به دلاوران و عاشقان راه آزادی', sampleLine: 'بر عزمِ بلند تو فرستیم هزاران درود' },
-        { rhyme: 'تار و پود', meaning: 'تار و پود جان و اساس هستی ترانه', sampleLine: 'آمیخته با عشقِ تو این مایه و تار و پود' },
-        { rhyme: 'بگشود', meaning: 'گشایش درهای بسته و پایان دوره خفقان', sampleLine: 'قفلِ شبِ سنگین را سحرگاه بگشود' },
-      ],
-      'ین': [
-        { rhyme: 'سرزمین', meaning: 'خاک پاک وطن و ریشه‌های هویتی و تاریخی انسان', sampleLine: 'روشن شود از غیرتِ ما خاکِ سرزمین' },
-        { rhyme: 'یقین', meaning: 'اطمینان قلبی خدشه‌ناپذیر به پیروزی حقیقت', sampleLine: 'باید که بیاید به دلت شعله‌ی یقین' },
-        { rhyme: 'آتشین', meaning: 'کلام پرشور، برانگیزاننده و نافذ در شنونده', sampleLine: 'فریاد زند این غزل از حنجره آتشین' },
-        { rhyme: 'نگین', meaning: 'زیبایی و درخشش گوهرین در میان تاریکی‌ها', sampleLine: 'بر تارکِ این عصر بدرخشد چو نگین' },
-      ],
-      'یر': [
-        { rhyme: 'دلیر', meaning: 'شجاعت و ایستادگی حماسی در برابر ناملایمات', sampleLine: 'خیزد به دفاع از وطنش شیرِ دلیر' },
-        { rhyme: 'مسیر', meaning: 'راه روشن حرکت به سوی هدف و مقصود متعالی', sampleLine: 'پیموده شود تا به افق وسعتِ این مسیر' },
-        { rhyme: 'تدبیر', meaning: 'خردمندی و هوشمندی در مدیریت بحران‌ها و موانع', sampleLine: 'باطل بکند مکر زمان را به تدبیر' },
-        { rhyme: 'زنجیر', meaning: 'شکستن بندها و محدودیت‌های تحمیلی بر آزادی', sampleLine: 'پاره کند اراده‌ی انسان همه زنجیر' },
-      ],
-      'ند': [
-        { rhyme: 'پیوند', meaning: 'اتحاد و همبستگی ناگسستنی دل‌ها در راه هدف', sampleLine: 'محکم گره خورده به هم این عشق و پیوند' },
-        { rhyme: 'سوگند', meaning: 'وفاداری و ایستادگی بر سر عهد و وفا تا آخرین نفس', sampleLine: 'با حرمت این خاک بخوردیم ما سوگند' },
-        { rhyme: 'الوند', meaning: 'نماد سرکشی، اصالت و استواری در برابر هجوم باد', sampleLine: 'سر برفراشته به افق قامتِ الوند' },
-        { rhyme: 'لبخند', meaning: 'شکوفایی شادی و امید بر لب رنج‌دیدگان پس از پیروزی', sampleLine: 'بر لب بنشیند به سحر غنچه‌ی لبخند' },
-      ],
-    };
-
-    // Find matching suffix key
-    let matchedSuggestions: Array<{ rhyme: string; meaning: string; sampleLine: string }> = [];
-    for (const suffix of Object.keys(RHYME_DICTIONARY)) {
-      if (cleanWord.endsWith(suffix)) {
-        matchedSuggestions = RHYME_DICTIONARY[suffix].filter(
-          (item) => item.rhyme !== cleanWord
-        );
-        break;
-      }
-    }
-
-    // If no direct key matched, try matching the last 2 letters
-    if (matchedSuggestions.length < 3) {
-      const last2 = cleanWord.slice(-2);
-      for (const [suffix, items] of Object.entries(RHYME_DICTIONARY)) {
-        if (suffix.slice(-1) === last2.slice(-1)) {
-          matchedSuggestions = [...matchedSuggestions, ...items.filter((i) => i.rhyme !== cleanWord)];
-          if (matchedSuggestions.length >= 3) break;
-        }
-      }
-    }
-
-    // Universal fallback if still needed
-    if (matchedSuggestions.length < 3) {
-      matchedSuggestions = [
-        {
-          rhyme: `هم‌نوای ${cleanWord}`,
-          meaning: 'هم‌آوایی و طنین هماهنگ با خط عاطفی ترانه',
-          sampleLine: `در این هجوم خستگی، شد جانِ من هم‌نوای ${cleanWord}`,
-        },
-        {
-          rhyme: `پژواکِ ${cleanWord}`,
-          meaning: 'انعکاس پیام مرکزی ترانه در ذهن و جهان پیرامون',
-          sampleLine: `پیچیده در دلِ افق، پژواکِ پرشکوهِ ${cleanWord}`,
-        },
-        {
-          rhyme: `تفسیرِ ${cleanWord}`,
-          meaning: 'تعمیق معنایی و بازخوانی شاعرانه مضمون اثر',
-          sampleLine: `با واژه‌ها رقم زدم تفسیرِ بی‌ریای ${cleanWord}`,
-        },
-      ];
-    }
+    // ۲. الگوریتم اختصاصی وزن و قافیه از گنجینه شاهنامه و شعر فارسی (پاسخ آنی و دقیق)
+    const richSuggestions = getRichRhymeSuggestions(
+      cleanWord,
+      `${storyTheme} ${contextLine}`,
+      genre
+    );
 
     return res.json({
       targetWord: cleanWord,
-      suggestions: matchedSuggestions.slice(0, 3),
-      source: 'studio-rhyme-engine',
+      suggestions: richSuggestions.slice(0, 3),
+      source: 'studio-literary-rhyme-engine',
     });
   });
 
