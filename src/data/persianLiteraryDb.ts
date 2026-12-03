@@ -708,9 +708,11 @@ export function formatLiteraryContextForAI(prompt: string, mood = '', genre = ''
 
   return `
 ══════════════════════════════════════════════════════════════════════
-PERSIAN LITERARY TREASURY CONTEXT (گنجینه شاهنامه و شعر فارسی):
+OPTIONAL SECONDARY LITERARY & PROSODIC REFERENCE (مراجع فرعی برای وزن و آراستگی زبان):
 ══════════════════════════════════════════════════════════════════════
-Draw poetic elevation, imagery, and rhythmic discipline naturally from these matched masterworks. NEVER copy lines verbatim and NEVER write self-referential phrases inside the lyrics like "با الهام از..." or "در این ترانه..." or naming the poet — stay 100% immersed inside the story's scenes and emotions for "${prompt}":
+NOTE: The user's exact topic, named figures, groups, symbols, and explicit request ("${prompt}") ALWAYS come first at 100% priority.
+Use these literary references ONLY for musical cadence, prosodic balance, and richness of Persian expression.
+DO NOT copy lines verbatim, DO NOT swap the user's characters/topics with characters from these books (e.g. do not replace the user's specific figures with Kaveh/Zahhak unless requested), and NEVER write meta-phrases like "با الهام از..." or "در این ترانه..." inside lyrics:
 
 ${blocks.join('\n\n')}`;
 }

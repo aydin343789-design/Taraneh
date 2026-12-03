@@ -1,6 +1,6 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -577,17 +577,25 @@ function extractConcreteTopicTerms(prompt: string): string[] {
 }
 
 function selectThematicBlueprint(prompt: string, mood: string, genreProfile: GenreMusicalProfile): ThematicBlueprint {
-  const npRaw = normalizePersian(`${prompt} ${mood}`);
-  const npSpaced = npRaw.replace(/[\u200c]+/g, ' ').replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ');
-  const tokenSet = new Set(npSpaced.split(/\s+/).filter(Boolean));
+  const npPromptRaw = normalizePersian(prompt);
+  const npPromptSpaced = npPromptRaw.replace(/[\u200c]+/g, ' ').replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ');
+  const promptTokenSet = new Set(npPromptSpaced.split(/\s+/).filter(Boolean));
 
-  const hasTerm = (term: string): boolean => {
+  const npMoodRaw = normalizePersian(mood);
+  const npMoodSpaced = npMoodRaw.replace(/[\u200c]+/g, ' ').replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ');
+  const moodTokenSet = new Set(npMoodSpaced.split(/\s+/).filter(Boolean));
+
+  const hasPromptTerm = (term: string): boolean => {
     const clean = normalizePersian(term).replace(/[\u200c]+/g, ' ').trim();
     if (!clean) return false;
-    if (clean.includes(' ')) {
-      return ` ${npSpaced} `.includes(` ${clean} `);
-    }
-    return tokenSet.has(clean);
+    if (clean.includes(' ')) return ` ${npPromptSpaced} `.includes(` ${clean} `);
+    return promptTokenSet.has(clean);
+  };
+
+  const hasMoodTerm = (term: string): boolean => {
+    const clean = normalizePersian(term).replace(/[\u200c]+/g, ' ').trim();
+    if (!clean) return false;
+    return moodTokenSet.has(clean);
   };
 
   const scores: Record<string, number> = {
@@ -604,26 +612,27 @@ function selectThematicBlueprint(prompt: string, mood: string, genreProfile: Gen
     nature_sea_mountain: 0,
   };
 
-  const bump = (id: string, words: string[], weight = 5) => {
+  const bump = (id: string, words: string[], weight = 8) => {
     for (const w of words) {
-      if (hasTerm(w)) scores[id] += weight;
+      if (hasPromptTerm(w)) scores[id] += weight;
+      else if (hasMoodTerm(w)) scores[id] += 2;
     }
   };
 
-  bump('epic_freedom', ['ایران', 'وطن', 'کاوه', 'آرش', 'آزادی', 'شیر و خورشید', 'حماسی', 'درفش', 'پیروزی', 'میهن', 'البرز', 'سربلند', 'شرافت', 'مردم'], 6);
+  bump('epic_freedom', ['ایران', 'وطن', 'کاوه', 'آرش', 'آزادی', 'شیر و خورشید', 'حماسی', 'درفش', 'پیروزی', 'میهن', 'البرز', 'سربلند', 'شرافت', 'مردم', 'جاویدنام', 'گارد', 'شاه', 'ستاره'], 8);
   bump('shahnameh_tragedy', ['رستم', 'سهراب', 'شاهنامه', 'نوشدارو', 'پشیمانی', 'بازوبند', 'اسفندیار', 'تهمتن', 'رخش', 'تراژدی', 'فردوسی'], 10);
-  bump('love_devotion', ['عشق', 'عاشقانه', 'یار', 'معشوق', 'چشم', 'بوسه', 'آغوش', 'دلدادگی', 'لبخند', 'گیسو', 'دلبر', 'دوستت دارم', 'همسر', 'عروس', 'فروغ', 'فرخزاد'], 6);
-  bump('mother_family', ['مادر', 'پدر', 'خانه', 'کودکی', 'فرزند', 'دختر', 'پسر', 'خواهر', 'برادر', 'تولد', 'نوزاد', 'دعا', 'پدربزرگ', 'مادربزرگ', 'خانواده'], 8);
-  bump('autumn_rain_exile', ['پاییز', 'باران', 'بارون', 'تهران', 'غربت', 'مهاجرت', 'سفر', 'قطار', 'جاده', 'کافه', 'کوچه', 'مهتاب', 'دلتنگی', 'مسافر', 'چمدان', 'شهر'], 6);
-  bump('social_worker_struggle', ['کارگر', 'فقر', 'نان', 'خیابان', 'زحمت', 'رنج', 'کارخانه', 'عدالت', 'اعتراض', 'بی‌عدالتی', 'کودک کار', 'تهران شب', 'زیرزمین', 'پینه‌بسته'], 8);
-  bump('existential_time', ['فلسفه', 'زمان', 'مرگ', 'آینه', 'پوچی', 'تردید', 'معنا', 'پیری', 'خیام', 'هستی', 'ساعت', 'تنهایی', 'اگزیستانسیال', 'سکوت', 'فصل سرد', 'تولدی دیگر'], 7);
-  bump('mystic_sufi', ['عرفانی', 'صوفی', 'مولانا', 'حافظ', 'عطار', 'سماع', 'نی', 'میخانه', 'خدا', 'درویش', 'نور', 'روح', 'مراقبه', 'سیمرغ'], 7);
-  bump('joy_spring_party', ['شاد', 'جشن', 'عروسی', 'رقص', 'پایکوبی', 'نوروز', 'بهار', 'خنده', 'تولد', 'عید', 'بندری', 'قر', 'سرور'], 7);
-  bump('betrayal_healing', ['خیانت', 'نارفیق', 'جدایی', 'شکست', 'زخم', 'فریب', 'دروغ', 'رفتن', 'اشک', 'دلشکسته', 'فراموشی', 'تنها'], 7);
-  bump('nature_sea_mountain', ['دریا', 'کوه', 'دماوند', 'جنگل', 'طبیعت', 'قایق', 'آب', 'پرنده', 'کویر', 'شمال', 'گیلان', 'ابر', 'ستاره'], 6);
+  bump('love_devotion', ['عشق', 'عاشقانه', 'یار', 'معشوق', 'چشم', 'بوسه', 'آغوش', 'دلدادگی', 'لبخند', 'گیسو', 'دلبر', 'دوستت دارم', 'همسر', 'عروس', 'فروغ', 'فرخزاد'], 8);
+  bump('mother_family', ['مادر', 'پدر', 'خانه', 'کودکی', 'فرزند', 'دختر', 'پسر', 'خواهر', 'برادر', 'تولد', 'نوزاد', 'دعا', 'پدربزرگ', 'مادربزرگ', 'خانواده'], 9);
+  bump('autumn_rain_exile', ['پاییز', 'باران', 'بارون', 'تهران', 'غربت', 'مهاجرت', 'سفر', 'قطار', 'جاده', 'کافه', 'کوچه', 'مهتاب', 'دلتنگی', 'مسافر', 'چمدان', 'شهر'], 8);
+  bump('social_worker_struggle', ['کارگر', 'فقر', 'نان', 'خیابان', 'زحمت', 'رنج', 'کارخانه', 'عدالت', 'اعتراض', 'بی‌عدالتی', 'کودک کار', 'تهران شب', 'زیرزمین', 'پینه‌بسته'], 9);
+  bump('existential_time', ['فلسفه', 'زمان', 'مرگ', 'آینه', 'پوچی', 'تردید', 'معنا', 'پیری', 'خیام', 'هستی', 'ساعت', 'تنهایی', 'اگزیستانسیال', 'سکوت', 'فصل سرد', 'تولدی دیگر'], 8);
+  bump('mystic_sufi', ['عرفانی', 'صوفی', 'مولانا', 'حافظ', 'عطار', 'سماع', 'نی', 'میخانه', 'خدا', 'درویش', 'نور', 'روح', 'مراقبه', 'سیمرغ'], 8);
+  bump('joy_spring_party', ['شاد', 'جشن', 'عروسی', 'رقص', 'پایکوبی', 'نوروز', 'بهار', 'خنده', 'تولد', 'عید', 'بندری', 'قر', 'سرور'], 8);
+  bump('betrayal_healing', ['خیانت', 'نارفیق', 'جدایی', 'شکست', 'زخم', 'فریب', 'دروغ', 'رفتن', 'اشک', 'دلشکسته', 'فراموشی', 'تنها'], 8);
+  bump('nature_sea_mountain', ['دریا', 'کوه', 'دماوند', 'جنگل', 'طبیعت', 'قایق', 'آب', 'پرنده', 'کویر', 'شمال', 'گیلان', 'ابر', 'ستاره'], 8);
 
-  if (genreProfile.keyCategory === 'folk') scores.joy_spring_party += 3;
-  if (genreProfile.keyCategory === 'epic') scores.epic_freedom += 4;
+  if (genreProfile.keyCategory === 'folk') scores.joy_spring_party += 2;
+  if (genreProfile.keyCategory === 'epic') scores.epic_freedom += 2;
   if (genreProfile.keyCategory === 'sonati') scores.mystic_sufi += 2;
 
   let bestId = 'love_devotion';
@@ -645,27 +654,29 @@ function buildConcreteSubjectStanza(
   genreCategory: GenreMusicalProfile['keyCategory'],
   variantSeed: number
 ): { opener: string[]; twist: string[]; titleAnchor: string } {
-  const cleanTerms = concreteTerms.filter((t) => t.length >= 2 && t.length <= 16);
+  const cleanTerms = concreteTerms.filter((t) => t.length >= 2 && t.length <= 18);
   const titleAnchor = cleanTerms.slice(0, 2).join(' ') || 'قصهٔ روشنِ جان';
+  const focusA = cleanTerms[0] || '';
+  const focusB = cleanTerms[1] || cleanTerms[0] || '';
 
   const primaryWork = matchedWorks[0];
-  const imagery1 = primaryWork?.imageryBank[variantSeed % (primaryWork.imageryBank.length || 1)] || 'پنجرهٔ روشن';
-  const imagery2 = primaryWork?.imageryBank[(variantSeed + 2) % (primaryWork.imageryBank.length || 1)] || 'چراغِ شبانه';
+  const imagery1 = focusA || primaryWork?.imageryBank[variantSeed % (primaryWork.imageryBank.length || 1)] || 'پنجرهٔ روشن';
+  const imagery2 = focusB || primaryWork?.imageryBank[(variantSeed + 2) % (primaryWork.imageryBank.length || 1)] || 'چراغِ شبانه';
 
   if (genreCategory === 'rap') {
     return {
       titleAnchor,
       opener: [
-        `پشتِ ${imagery1}، سایهٔ سنگینِ شب شکست`,
-        `رویِ آسفالتِ سرد، مردی کنارِ پنجره نشست`,
-        `در کوچهٔ ${imagery2}، چراغِ کهنه روشن ماند`,
-        `بادِ پاییز، برگ‌ها را تا دمِ دروازه راند`,
+        `پشتِ نامِ «${imagery1}»، سایهٔ سنگینِ شب شکست`,
+        `در دلِ این شهرِ بیدار، عهدِ تازه‌ای بر جان نشست`,
+        `در کوچهٔ یادِ «${imagery2}»، چراغِ کهنه روشن ماند`,
+        `بادِ پاییز، قصه‌ها را تا دمِ دروازه راند`,
       ],
       twist: [
-        `شهرِ خسته زیرِ باران به دنبالِ فردا می‌گشت`,
-        `فریادِ بی‌قرارِ ما از مرزِ این سکوت گذشت`,
-        `در دلِ تاریکیِ شب، فانوسِ ما هنوز بیدار است`,
-        `پشتِ دیوارِ سکوت، هر کوچه پر از آثار است`,
+        `وقتی حرفِ «${imagery1}» میانِ جمعِ ما پیچید`,
+        `فریادِ بی‌قرارِ ما از مرزِ این سکوت پرید`,
+        `نامِ «${imagery2}» بر زبانِ شهر چون پیمان نشست`,
+        `این روایتِ زنده هرگز در غبارِ شب نَشِکست`,
       ],
     };
   }
@@ -674,16 +685,16 @@ function buildConcreteSubjectStanza(
     return {
       titleAnchor,
       opener: [
-        `در آینهٔ ${imagery1}، رازِ کهن هویدا شد`,
-        `چشمِ خفته به نورِ سحرگاه آشنا و شیدا شد`,
-        `بانگِ درایِ قافله پیچید در دلِ کوهسار`,
+        `بر پیشانیِ یادِ «${imagery1}»، اخترِ روشن هویدا شد`,
+        `چشمِ بیدارِ زمان با نامِ «${imagery2}» هم‌صدا شد`,
+        `بانگِ پیمانِ کهن پیچید در دلِ کوهسار`,
         `از پسِ شبِ تیره، دمید آفتابِ روزگار`,
       ],
       twist: [
-        `از گذرِ ${imagery2} تا کرانهٔ بیداری`,
-        `ماند از این کاروان در سینه چه یادگاری`,
+        `تا نامِ «${imagery1}» و یادِ «${imagery2}» برقرار است`,
+        `در رگِ تاریخِ ما این عهدِ جاوید ماندگار است`,
         `در پیچ‌وخمِ جاده، هم‌نفسِ باد و باران`,
-        `عهدی است میانِ ما تا طلوعِ بهاران`,
+        `ما نگهبانِ رهیم تا طلوعِ بهاران`,
       ],
     };
   }
@@ -691,16 +702,16 @@ function buildConcreteSubjectStanza(
   return {
     titleAnchor,
     opener: [
-      `پشتِ ${imagery1}، سایه به آرامی کنار رفت`,
-      `در لحظه‌ای که عطرِ باران از دیار رفت`,
+      `با یادِ روشنِ «${imagery1}»، سایه به آرامی کنار رفت`,
+      `در لحظه‌ای که عطرِ نامِ «${imagery2}» در دیار رفت`,
       `چراغِ کوچکِ ایوان به انتظار روشن ماند`,
-      `نسیمِ نیمه‌شب، نامِ تو را در کوچه خواند`,
+      `نسیمِ نیمه‌شب، قصهٔ ما را در کوچه خواند`,
     ],
     twist: [
-      `وقتی نسیمِ تازه بر ${imagery2} وزید`,
+      `وقتی نسیمِ تازه بر نامِ «${imagery1}» وزید`,
       `پنجره رو به صبح و به فصلِ روشن دمید`,
-      `در امتدادِ جاده، آسمان رنگِ سحر دارد`,
-      `مرغِ رها از این قفس، سودایِ سفر دارد`,
+      `در امتدادِ جاده، یادِ «${imagery2}» سپر دارد`,
+      `هر سطرِ این ترانه نشان از این اثر دارد`,
     ],
   };
 }
@@ -997,7 +1008,11 @@ function craftSong(params: CraftSongParams): SongGenerationResult {
 
   // 3. Genre, instruments, BPM & key resolution
   const genreProfile = resolveGenreMusicalProfile(genre, pLower);
-  const seed = globalSongCounter + prompt.length;
+  let hash = 0;
+  for (let i = 0; i < prompt.length; i++) {
+    hash = (hash * 31 + prompt.charCodeAt(i)) >>> 0;
+  }
+  const seed = globalSongCounter + hash;
 
   const userInstListRaw = Array.isArray(instruments)
     ? instruments
@@ -1048,7 +1063,7 @@ function craftSong(params: CraftSongParams): SongGenerationResult {
   // Build topic-anchored song title
   const baseTitle = blueprint.titleOptions[seed % blueprint.titleOptions.length];
   const fullTitle =
-    prompt.trim().length <= 75 && concreteTerms.length > 0
+    concreteTerms.length > 0
       ? `${concreteBlocks.titleAnchor} — ${baseTitle}`
       : baseTitle;
 
@@ -1103,8 +1118,9 @@ We rise again, unbroken through the pain.`);
   const activeMeter = primaryRefWork?.poeticMeter || genreProfile.meterLabel;
   const composerNote = `بافت ادبی این اثر بر پایه حال‌وهوای «${blueprint.moodNotePersian}»${primaryRefWork ? ` و پیوند با فضای «${primaryRefWork.bookTitle}»` : ''} شکل گرفته است. وزن و هجاهای مصاریع متناسب با سبک «${genre.split('(')[0].trim()}» و سازبندی انتخابی تنظیم شده‌اند تا روایت با تصویرسازیِ پیوسته پیش برود.`;
 
-  const cleanInstString = effectiveEngInstruments.join(', ');
-  const musicPrompt = `${genreProfile.englishSubGenre}, ${cleanInstString}, ${englishVocalTag}, ${genreProfile.space}, ${chosenBpm} BPM, ${chosenKey}, 48kHz Studio Master`;
+  const cleanInstList = effectiveEngInstruments.slice(0, 4);
+  const cleanInstString = cleanInstList.join(', ');
+  const musicPrompt = `${genreProfile.englishSubGenre}, ${cleanInstString}, ${englishVocalTag}, ${genreProfile.space}, ${chosenBpm} BPM, ${chosenKey}`;
 
   return {
     title: fullTitle,
@@ -1135,7 +1151,121 @@ interface AIProviderResponse {
   source: string;
 }
 
-// Built-in Studio AI Caller using Gemini, with instant fallback to the Farrokhzad composition engine
+interface GeminiJsonCallResult<T> {
+  success: boolean;
+  data?: T;
+  source: string;
+  error?: string;
+}
+
+const STUDIO_AI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+] as const;
+
+// Short cooldown map so transiently overloaded (503/429) models are bypassed across multi-stage calls
+const unavailableModelCooldownUntil = new Map<string, number>();
+
+function createStudioGeminiClient(apiKey: string): GoogleGenAI {
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+async function callGeminiStructured<T>(params: {
+  userApiKey?: string;
+  systemInstruction: string;
+  userMessage: string;
+  responseSchema: any;
+  timeoutMs?: number;
+  models?: readonly string[];
+}): Promise<GeminiJsonCallResult<T>> {
+  const {
+    userApiKey,
+    systemInstruction,
+    userMessage,
+    responseSchema,
+    timeoutMs = 24000,
+    models = STUDIO_AI_MODELS,
+  } = params;
+
+  const keysToTry: Array<{ key: string }> = [];
+  if (userApiKey && userApiKey.trim()) {
+    keysToTry.push({ key: userApiKey.trim() });
+  }
+  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') {
+    keysToTry.push({ key: process.env.GEMINI_API_KEY });
+  }
+
+  if (keysToTry.length === 0) {
+    return { success: false, source: 'gemini', error: 'کلید Gemini در سرور تنظیم نشده است.' };
+  }
+
+  let lastError = '';
+  const now = Date.now();
+  const activeModels = models.filter((m) => (unavailableModelCooldownUntil.get(m) || 0) <= now);
+  const orderedModels = activeModels.length > 0 ? activeModels : [...models];
+
+  for (const keyObj of keysToTry) {
+    const ai = createStudioGeminiClient(keyObj.key);
+    for (const modelName of orderedModels) {
+      let timeoutHandle: NodeJS.Timeout | null = null;
+      try {
+        const timeoutPromise = new Promise<never>((_, reject) => {
+          timeoutHandle = setTimeout(
+            () => reject(new Error(`AI generation timed out after ${Math.round(timeoutMs / 1000)}s`)),
+            timeoutMs
+          );
+        });
+
+        const apiPromise = ai.models.generateContent({
+          model: modelName,
+          contents: userMessage,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            responseSchema,
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+          },
+        });
+
+        const response: any = await Promise.race([apiPromise, timeoutPromise]);
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        const raw = (response?.text || '').trim();
+        if (raw) {
+          const parsed = JSON.parse(raw) as T;
+          return {
+            success: true,
+            data: parsed,
+            source: `gemini (${modelName})`,
+          };
+        }
+      } catch (err: any) {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        lastError = err?.message || String(err);
+        if (
+          lastError.includes('503') ||
+          lastError.includes('UNAVAILABLE') ||
+          lastError.includes('high demand') ||
+          lastError.includes('429') ||
+          lastError.includes('RESOURCE_EXHAUSTED')
+        ) {
+          unavailableModelCooldownUntil.set(modelName, Date.now() + 90_000);
+        }
+        if (lastError.includes('PERMISSION_DENIED') || lastError.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || lastError.includes('403')) {
+          break;
+        }
+      }
+    }
+  }
+
+  return { success: false, source: 'gemini', error: lastError };
+}
+
+// Legacy helper retained cleanly for /api/edit-song
 async function callSelectedAIProvider(params: {
   provider?: string;
   userApiKey?: string;
@@ -1143,40 +1273,24 @@ async function callSelectedAIProvider(params: {
   userMessage: string;
   timeoutMs?: number;
 }): Promise<AIProviderResponse> {
-  const { userApiKey, systemPrompt, userMessage, timeoutMs = 24000 } = params;
-
-  const keysToTry: Array<{ key: string; isCustom: boolean }> = [];
-  if (userApiKey && userApiKey.trim()) {
-    keysToTry.push({ key: userApiKey.trim(), isCustom: true });
-  }
-  if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') {
-    keysToTry.push({ key: process.env.GEMINI_API_KEY, isCustom: false });
-  }
-
-  if (keysToTry.length === 0) {
-    return {
-      success: false,
-      source: 'gemini',
-    };
-  }
-
+  const { userApiKey, systemPrompt, userMessage, timeoutMs = 26000 } = params;
   const geminiSchema = {
-    type: 'OBJECT',
+    type: Type.OBJECT,
     properties: {
-      title: { type: 'STRING', description: 'Evocative song title in the lyric language (Persian).' },
-      language: { type: 'STRING' },
-      vocalType: { type: 'STRING' },
-      mood: { type: 'STRING' },
-      genre: { type: 'STRING' },
-      songType: { type: 'STRING' },
-      poeticMeter: { type: 'STRING', description: 'Accurate Persian prosody/meter name in Persian.' },
-      rhymeScheme: { type: 'STRING', description: 'Rhyme scheme explanation in Persian.' },
-      composerNote: { type: 'STRING', description: 'Deep Persian literary and musical analysis.' },
-      lyrics: { type: 'STRING', description: 'Full 24-34 line song with English bracket section tags [Verse 1: ...], [Verse 2: ...], [Chorus: ...] and poetic lines in target language.' },
-      musicPrompt: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH for Suno AI v4: micro-genre, BPM, key modulation, acoustic space, instruments, vocal processing.' },
-      tempoAndKey: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH, e.g. 92 BPM · D Minor modulating to F Major' },
-      instrumentation: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH comma-separated list of instruments.' },
-      excludeStyles: { type: 'STRING', description: 'MUST BE 100% IN ENGLISH comma-separated negative style exclusions.' },
+      title: { type: Type.STRING, description: 'Evocative song title in the lyric language (Persian).' },
+      language: { type: Type.STRING },
+      vocalType: { type: Type.STRING },
+      mood: { type: Type.STRING },
+      genre: { type: Type.STRING },
+      songType: { type: Type.STRING },
+      poeticMeter: { type: Type.STRING, description: 'Accurate Persian prosody/meter name in Persian.' },
+      rhymeScheme: { type: Type.STRING, description: 'Rhyme scheme explanation in Persian.' },
+      composerNote: { type: Type.STRING, description: 'Direct Persian literary and musical analysis.' },
+      lyrics: { type: Type.STRING, description: 'Complete singable song with English bracket tags and target-language lyrics.' },
+      musicPrompt: { type: Type.STRING, description: 'Cohesive Suno AI v4 English production prompt matching lyrics and user choices.' },
+      tempoAndKey: { type: Type.STRING, description: 'English BPM and musical key.' },
+      instrumentation: { type: Type.STRING, description: '3-5 coherent English instruments separated by commas.' },
+      excludeStyles: { type: Type.STRING, description: 'Concise comma-separated negative style exclusions in English.' },
     },
     required: [
       'title',
@@ -1194,61 +1308,501 @@ async function callSelectedAIProvider(params: {
     ],
   };
 
-  const modelsToTry = [
-    'gemini-4-hydrogen',
-    'gemini-3.1-flash-lite',
-  ];
+  const resp = await callGeminiStructured<SongGenerationResult>({
+    userApiKey,
+    systemInstruction: systemPrompt,
+    userMessage,
+    responseSchema: geminiSchema,
+    timeoutMs,
+  });
 
-  for (const keyObj of keysToTry) {
-    const ai = new GoogleGenAI({
-      apiKey: keyObj.key,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+  if (resp.success && resp.data?.title && resp.data?.lyrics) {
+    return { success: true, result: resp.data, source: resp.source };
+  }
+  return { success: false, source: 'gemini', error: resp.error };
+}
 
-    for (const modelName of modelsToTry) {
-      let timeoutHandle: NodeJS.Timeout | null = null;
-      try {
-        const timeoutPromise = new Promise<never>((_, reject) => {
-          timeoutHandle = setTimeout(() => reject(new Error(`AI generation timed out after ${Math.round(timeoutMs / 1000)}s`)), timeoutMs);
-        });
+// Extract explicit core content words & multi-word anchors from user's prompt dynamically (no hardcoded examples)
+function extractMandatoryPromptAnchors(prompt: string): { keywords: string[]; phrases: string[] } {
+  const instructionStopwords = new Set([
+    'یک', 'یه', 'این', 'آن', 'است', 'هست', 'هستند', 'بود', 'شد', 'شود', 'بشود', 'شویم', 'باشد',
+    'بساز', 'بنویس', 'بسرای', 'بگو', 'تولید', 'ایجاد', 'کن', 'کنید', 'بده', 'میخواهم', 'می‌خواهم', 'لطفا', 'لطفاً',
+    'ترانه', 'ترانه‌ای', 'شعر', 'شعری', 'آهنگ', 'آهنگی', 'موزیک', 'متن', 'کلمات', 'ابیات', 'مصرع', 'بیت',
+    'درباره', 'مورد', 'راجع', 'برای', 'بدون', 'با', 'به', 'در', 'از', 'که', 'تا', 'را', 'رو', 'هم', 'و', 'یا',
+    'حماسی', 'احساسی', 'غمگین', 'شاد', 'عاشقانه', 'اعتراضی', 'سنتی', 'پاپ', 'راک', 'رپ', 'ارکسترال', 'مدرن', 'کلاسیک',
+    'بسیار', 'خیلی', 'کاملا', 'کاملاً', 'قشنگ', 'زیبا', 'حرفه‌ای', 'خوب', 'تبدیل', 'بیان', 'نمایش',
+    'خود', 'شان', 'های', 'هایی', 'ان', 'آنان', 'ایشان', 'آنها', 'ما', 'من', 'تو', 'شما', 'هرگز', 'همیشه', 'ابد',
+    'کرده', 'کردن', 'شده', 'شدن', 'دارد', 'دارند', 'ندارد', 'کنار', 'روی', 'توی', 'پیش', 'میان', 'بین',
+    'بماند', 'بمانند', 'نگذاریم', 'نمی‌گذاریم', 'هستیم', 'ادامه‌دهنده',
+  ]);
 
-        const apiPromise = ai.models.generateContent({
-          model: modelName,
-          contents: userMessage,
-          config: {
-            systemInstruction: systemPrompt,
-            responseMimeType: 'application/json',
-            responseSchema: geminiSchema,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-          },
-        });
+  const normalized = normalizePersian(prompt)
+    .replace(/[\u200c]+/g, ' ')
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9\s]/g, ' ');
 
-        const response: any = await Promise.race([apiPromise, timeoutPromise]);
-        if (timeoutHandle) clearTimeout(timeoutHandle);
-        const raw = response?.text || '';
-        if (raw) {
-          const parsed = JSON.parse(raw.trim());
-          if (parsed.title && parsed.lyrics) {
-            return {
-              success: true,
-              result: parsed,
-              source: `gemini (${modelName})`,
-            };
-          }
-        }
-      } catch (err: any) {
-        if (timeoutHandle) clearTimeout(timeoutHandle);
-        const errMsg = err?.message || String(err);
-        if (errMsg.includes('PERMISSION_DENIED') || errMsg.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') || errMsg.includes('403')) {
-          break;
-        }
-      }
+  const rawTokens = normalized.split(/\s+/).filter(Boolean);
+  const meaningful = rawTokens.filter((tok) => tok.length >= 3 && !instructionStopwords.has(tok));
+
+  // Detect meaningful 2-word collocations in the normalized text (e.g. "گارد جاویدان", "پیشانی ایران", "جاویدنامان وطن")
+  const phrases: string[] = [];
+  for (let i = 0; i < rawTokens.length - 1; i++) {
+    const a = rawTokens[i];
+    const b = rawTokens[i + 1];
+    if (
+      a.length >= 3 &&
+      b.length >= 3 &&
+      !instructionStopwords.has(a) &&
+      !instructionStopwords.has(b)
+    ) {
+      const pair = `${a} ${b}`;
+      if (!phrases.includes(pair)) phrases.push(pair);
     }
   }
 
+  const keywords: string[] = [];
+  for (const tok of meaningful) {
+    if (!keywords.includes(tok)) keywords.push(tok);
+  }
+
   return {
-    success: false,
-    source: 'gemini',
+    keywords: keywords.slice(0, 12),
+    phrases: phrases.slice(0, 6),
+  };
+}
+
+interface Stage1LyricsOutput {
+  title: string;
+  poeticMeter: string;
+  rhymeScheme: string;
+  composerNote: string;
+  lyrics: string;
+}
+
+interface Stage2MusicOutput {
+  musicPrompt: string;
+  tempoAndKey: string;
+  instrumentation: string;
+  excludeStyles: string;
+}
+
+interface Stage3CriticOutput {
+  topicsPreserved: boolean;
+  naturalSingablePersian: boolean;
+  rhymeAndBalance: boolean;
+  chorusImpact: boolean;
+  musicMatchesUserAndLyrics: boolean;
+  musicPromptCoherent: boolean;
+  rhymeScore: number;
+  meterScore: number;
+  narrativeScore: number;
+  overallScore: number;
+  needsLyricsRewrite: boolean;
+  needsMusicPromptFix: boolean;
+  fixDirectives: string;
+  expertSummaryPersian: string;
+}
+
+async function generateLyricsStage(params: {
+  prompt: string;
+  musicGenre: string;
+  songStructure: string;
+  tempoBpm: string;
+  vocalType: string;
+  mood: string;
+  langString: string;
+  instrumentsText: string;
+  literaryContext: string;
+  conversationHistory: Array<{ text: string; role?: string }>;
+  anchors: { keywords: string[]; phrases: string[] };
+  nonce: string;
+  userApiKey?: string;
+  revisionFeedback?: string;
+  previousLyrics?: string;
+}): Promise<GeminiJsonCallResult<Stage1LyricsOutput>> {
+  const {
+    prompt,
+    musicGenre,
+    songStructure,
+    tempoBpm,
+    vocalType,
+    mood,
+    langString,
+    instrumentsText,
+    literaryContext,
+    conversationHistory,
+    anchors,
+    nonce,
+    userApiKey,
+    revisionFeedback,
+    previousLyrics,
+  } = params;
+
+  const anchorSummary = [
+    anchors.phrases.length > 0 ? `Key multi-word concepts to honor directly: ${anchors.phrases.join(' | ')}` : '',
+    anchors.keywords.length > 0 ? `Core subject nouns & terms to weave authentically: ${anchors.keywords.join('، ')}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const systemInstruction = `You are a master Persian lyricist and poet-songwriter ("شاعر و ترانه‌سرای حرفه‌ای") writing LYRICS MADE TO BE SUNG.
+Your ONLY task in this step is crafting exceptional, singable, emotionally gripping lyrics (and lyric metadata) — DO NOT invent Suno audio mixing instructions here; a separate Music Producer handles sound design next.
+
+CORE PRINCIPLES (MANDATORY):
+1. USER REQUEST IS THE ABSOLUTE SOURCE OF TRUTH:
+   - Exact Request: "${prompt}"
+   ${anchorSummary}
+   - Every explicit name, group, vow, metaphor, and relationship stated in the user request MUST appear organically and prominently across Verse 1, Chorus, Verse 2, and Bridge.
+   - NEVER swap out or water down the user's specific topic into vague generic filler (NEVER substitute with empty clichés like generic "آزادی، نور، امید، بهار" alone).
+
+2. WRITTEN TO BE SUNG (سروده‌شده برای خوانندگی، نه نثر کتابی):
+   - Use natural, fluent, graceful spoken/sung Persian. Every line must be a clear, complete, grammatical sentence or poetic clause that sounds natural when sung aloud.
+   - FORBIDDEN: broken/incomplete sentences, unnatural neologisms/compounds ("ترکیب‌های نامأنوس"), obscure dictionary words dropped solely for rhyme, or vague disconnected metaphors.
+
+3. MEANINGFUL RHYMES & SINGABLE LINE BALANCE:
+   - End-rhymes (قافیه و ردیف) MUST grow naturally out of each sentence's logic and strengthen emotion — zero forced padding ("قافیه زوری").
+   - Keep line syllable lengths balanced within each stanza so a vocalist can phrase them cleanly against the ${musicGenre} beat and ${tempoBpm} pace.
+
+4. POWERFUL, MEMORABLE CHORUS (ترجیع‌بند کوبنده و به‌یادماندنی):
+   - The [Chorus] / [Hook] / [Tarjea] MUST carry the central heart, pledge, and core message of the user's request clearly so listeners remember it immediately.
+
+5. STRICT FAITHFULNESS TO USER CHOICES & NO META-TEXT:
+   - Strictly match the chosen genre "${musicGenre}", structure "${songStructure}", mood "${mood}", vocal delivery "${vocalType}", instruments "${instrumentsText}", and language "${langString}".
+   - NEVER include self-referential meta-phrases inside lyrics or composerNote ("این ترانه", "الهام گرفته شده", "این اثر با الهام از...", "مکتب سرایی").
+
+6. ADAPTIVE STRUCTURE & LENGTH:
+   - Output 24 to 34 singable lines across appropriate English bracket section tags (matching "${songStructure}", such as [Intro: ...], [Verse 1: ...], [Pre-Chorus: ...], [Chorus: ...], [Verse 2: ...], [Bridge: ...], [Final Chorus: ...], [Outro: ...] — or adapted cleanly to Rap/Dastgah/Four-Act/Duet/March).
+   - Keep ALL musical stage directions inside the English [...] section headers; NEVER write Persian parenthetical notes like "(نوای طبل...)" as standalone lyric lines.
+   - Ensure [Outro] has 1-3 lingering vocal lines (not blank).
+
+${literaryContext}`;
+
+  const revisionSection = revisionFeedback
+    ? `\n\n[INTERNAL REVISION PASS - FIX ALL DETECTED ISSUES BELOW]:
+Critique of draft: ${revisionFeedback}
+${previousLyrics ? `Previous Draft:\n${previousLyrics}\n` : ''}Rewrite completely to fix EVERY issue above while keeping strong singing cadence and preserving 100% of the user's exact request.`
+    : '';
+
+  const userMessage = `Write a complete, deeply moving, singable ${langString} song strictly faithful to every detail of the user's request.
+
+User Request: "${prompt}"
+Music Genre: ${musicGenre}
+Song Structure: ${songStructure}
+Mood: ${mood}
+Vocalist: ${vocalType}
+Tempo Preference: ${tempoBpm}
+Requested Instruments (for subtle cue context only): ${instrumentsText}
+Seed: ${nonce}
+${conversationHistory.length > 0 ? `Recent chat context: ${JSON.stringify(conversationHistory.slice(-2))}` : ''}${revisionSection}`;
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      title: { type: Type.STRING, description: 'Short, poetic Persian song title directly tied to the core theme.' },
+      poeticMeter: { type: Type.STRING, description: 'Prosodic meter or syllabic cadence description in Persian.' },
+      rhymeScheme: { type: Type.STRING, description: 'Natural rhyme structure description in Persian.' },
+      composerNote: {
+        type: Type.STRING,
+        description: 'Concise 2-3 sentence Persian artistic note analyzing the central imagery and emotional progression (no meta clichés like با الهام از).',
+      },
+      lyrics: {
+        type: Type.STRING,
+        description: 'Full 24-34 line singable song with English bracket headers [Intro: ...], [Verse 1: ...], [Chorus: ...], ..., [Outro: ...] and fluent lyrics in target language.',
+      },
+    },
+    required: ['title', 'poeticMeter', 'rhymeScheme', 'composerNote', 'lyrics'],
+  };
+
+  return callGeminiStructured<Stage1LyricsOutput>({
+    userApiKey,
+    systemInstruction,
+    userMessage,
+    responseSchema: schema,
+    timeoutMs: 24000,
+    models: ['gemini-4-hydrogen', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'],
+  });
+}
+
+async function generateMusicPromptStage(params: {
+  prompt: string;
+  lyrics: string;
+  title: string;
+  musicGenre: string;
+  songStructure: string;
+  tempoBpm: string;
+  vocalType: string;
+  mood: string;
+  selectedInstruments: string[];
+  userApiKey?: string;
+  fixNotes?: string;
+}): Promise<GeminiJsonCallResult<Stage2MusicOutput>> {
+  const {
+    prompt,
+    lyrics,
+    title,
+    musicGenre,
+    songStructure,
+    tempoBpm,
+    vocalType,
+    mood,
+    selectedInstruments,
+    userApiKey,
+    fixNotes,
+  } = params;
+
+  const userInstrumentsEng = selectedInstruments
+    .map((n) => INSTRUMENT_TAG_MAP[n] || n)
+    .filter(Boolean);
+
+  const systemInstruction = `You are a specialist Suno AI (v4) Music Producer and Orchestrator working INDEPENDENTLY from the lyricist.
+Your job is to craft ONE cohesive, unified, crystal-clear English music production prompt based strictly on:
+1. The emotional arc and lyrics of the finished song "${title}", AND
+2. The user's exact musical selections (NEVER override or contradict the user's choices!).
+
+STRICT COHERENCE RULES:
+- ZERO CONTRADICTIONS: NEVER mash conflicting genres together (e.g., do NOT mix trap 808s/lo-fi vinyl into Symphonic Epic, do NOT mix heavy metal into Traditional Sonati).
+- FOCUSED INSTRUMENTATION (3 to 5 cohesive instruments TOTAL):
+  - If the user selected specific instruments (${userInstrumentsEng.length > 0 ? userInstrumentsEng.join(', ') : 'none selected — auto mode'}), feature ALL of them cleanly plus only natural harmonic foundation if needed (max 5 instruments total).
+  - If user left instruments on Auto, select 3-5 tightly matched instruments authentic to "${musicGenre}" and "${mood}" (for example, Epic Orchestral uses symphonic strings, heroic French horns, war timpani/percussion, and epic choir/lead vocal — NOT bloated kitchen-sink lists!).
+- USER SETTINGS LOCK:
+  - Genre: "${musicGenre}"
+  - Mood: "${mood}"
+  - Vocal Style: "${vocalType}"
+  - Tempo Selection: "${tempoBpm}" (only invent a concrete BPM inside the requested range, or natural for the genre if Auto).
+  - Song Structure: "${songStructure}"
+- CONCISE PRODUCER BLUEPRINT:
+  In "musicPrompt" (180-300 characters max), specify cleanly: coherent micro-genre, emotional atmosphere, core instrumentation (3-5 instruments), matching vocal delivery, key/BPM, and dynamic progression (e.g., quiet poignant opening rising into powerful choral/orchestral climax).`;
+
+  const userMessage = `Generate a cohesive English Suno AI v4 music prompt tailored specifically to these completed lyrics and exact user settings.
+
+Song Title: "${title}"
+User's Requested Genre: "${musicGenre}"
+User's Requested Mood: "${mood}"
+User's Requested Vocal Style: "${vocalType}"
+User's Requested Tempo: "${tempoBpm}"
+User's Requested Structure: "${songStructure}"
+User's Selected Instruments: ${userInstrumentsEng.length > 0 ? userInstrumentsEng.join(', ') : 'Auto-matched (select 3-5 cohesive instruments fitting genre & mood)'}
+Original Theme Summary: "${prompt}"
+
+Completed Lyrics (read the emotional build-up and climax carefully):
+${lyrics}
+${fixNotes ? `\nRequired Fix for Prompt Coherence: ${fixNotes}` : ''}`;
+
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      musicPrompt: {
+        type: Type.STRING,
+        description: 'Cohesive, concise 180-300 char English Suno AI v4 style prompt with unified genre, emotional tone, 3-5 matched instruments, vocal delivery, BPM/key, and dynamic build.',
+      },
+      tempoAndKey: {
+        type: Type.STRING,
+        description: 'Clean English BPM and key aligned with user tempo selection, e.g. 92 BPM · D Minor modulating to F Major.',
+      },
+      instrumentation: {
+        type: Type.STRING,
+        description: '3 to 5 coherent English instruments matching genre, mood, and user selection.',
+      },
+      excludeStyles: {
+        type: Type.STRING,
+        description: 'Concise comma-separated conflicting styles to exclude in English.',
+      },
+    },
+    required: ['musicPrompt', 'tempoAndKey', 'instrumentation', 'excludeStyles'],
+  };
+
+  return callGeminiStructured<Stage2MusicOutput>({
+    userApiKey,
+    systemInstruction,
+    userMessage,
+    responseSchema: schema,
+    timeoutMs: 18000,
+    models: ['gemini-3.1-flash-lite', 'gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-4-hydrogen'],
+  });
+}
+
+async function runInternalQualityControl(params: {
+  prompt: string;
+  lyricsData: Stage1LyricsOutput;
+  musicData: Stage2MusicOutput;
+  musicGenre: string;
+  songStructure: string;
+  tempoBpm: string;
+  vocalType: string;
+  mood: string;
+  selectedInstruments: string[];
+  anchors: { keywords: string[]; phrases: string[] };
+  userApiKey?: string;
+}): Promise<Stage3CriticOutput> {
+  const {
+    prompt,
+    lyricsData,
+    musicData,
+    musicGenre,
+    songStructure,
+    tempoBpm,
+    vocalType,
+    mood,
+    selectedInstruments,
+    anchors,
+    userApiKey,
+  } = params;
+
+  const baseAudit = analyzeSongQualityAudit(lyricsData.lyrics, musicGenre, prompt);
+  const normLyrics = normalizePersian(lyricsData.lyrics).replace(/[\u200c]+/g, ' ');
+  const missingKeywords = anchors.keywords.filter((kw) => !normLyrics.includes(kw));
+  const keywordCoverageRatio =
+    anchors.keywords.length > 0
+      ? (anchors.keywords.length - missingKeywords.length) / anchors.keywords.length
+      : 1;
+
+  // Deterministic music prompt bloat/instrument check
+  const instCount = musicData.instrumentation
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean).length;
+  const emptyOutro = /\[Outro[^\]]*\]\s*$/i.test(lyricsData.lyrics.trim());
+
+  const systemInstruction = `You are a strict bilingual Persian Songwriting Critic & Suno Music Quality Controller.
+Perform an honest, rigorous 6-point internal audit of a generated song and its independent music prompt:
+1. topicsPreserved: Are ALL key topics, names, groups, relationships, and explicit commitments from the user's request present across the lyrics (NOT replaced with generic clichés)?
+2. naturalSingablePersian: Is every line natural, fluent, grammatical, expressive Persian written for singing (no broken sentences, awkward invented compounds, or confusing metaphors)?
+3. rhymeAndBalance: Are rhymes natural and meaningful (no forced padding) with balanced line lengths for vocal performance?
+4. chorusImpact: Does the Chorus express the main message powerfully and memorably?
+5. musicMatchesUserAndLyrics: Does the music prompt match BOTH the lyrics' mood/story AND all explicit user preferences (${musicGenre}, ${mood}, ${vocalType}, ${tempoBpm}, instruments: ${selectedInstruments.join(', ') || 'Auto'}) without ignoring or overriding any setting?
+6. musicPromptCoherent: Is the music prompt focused and unified (3-5 coherent instruments, no contradictory styles, clear dynamic build)?
+
+Score strictly. If ANY point is weak or user concepts are missing, mark the corresponding boolean false and give concise actionable "fixDirectives" in Persian/English.`;
+
+  const userMessage = `AUDIT THIS GENERATED WORK:
+User Request: "${prompt}"
+Mandatory Terms Extracted: ${anchors.keywords.join('، ')}
+Selected Settings -> Genre: ${musicGenre} | Structure: ${songStructure} | Mood: ${mood} | Vocal: ${vocalType} | Tempo: ${tempoBpm} | Instruments: ${selectedInstruments.join(', ') || 'Auto'}
+
+Generated Title: "${lyricsData.title}"
+Generated Lyrics:
+${lyricsData.lyrics}
+
+Generated Music Prompt: "${musicData.musicPrompt}"
+Instrumentation: "${musicData.instrumentation}"
+Tempo & Key: "${musicData.tempoAndKey}"`;
+
+  const criticSchema = {
+    type: Type.OBJECT,
+    properties: {
+      topicsPreserved: { type: Type.BOOLEAN },
+      naturalSingablePersian: { type: Type.BOOLEAN },
+      rhymeAndBalance: { type: Type.BOOLEAN },
+      chorusImpact: { type: Type.BOOLEAN },
+      musicMatchesUserAndLyrics: { type: Type.BOOLEAN },
+      musicPromptCoherent: { type: Type.BOOLEAN },
+      rhymeScore: { type: Type.NUMBER, description: 'Integer score from 0 to 100 (e.g., 86). NEVER return decimals 0-1.' },
+      meterScore: { type: Type.NUMBER, description: 'Integer score from 0 to 100 (e.g., 88). NEVER return decimals 0-1.' },
+      narrativeScore: { type: Type.NUMBER, description: 'Integer score from 0 to 100 (e.g., 90). NEVER return decimals 0-1.' },
+      overallScore: { type: Type.NUMBER, description: 'Integer overall score from 0 to 100 (e.g., 88). NEVER return decimals 0-1.' },
+      needsLyricsRewrite: { type: Type.BOOLEAN },
+      needsMusicPromptFix: { type: Type.BOOLEAN },
+      fixDirectives: { type: Type.STRING, description: 'Specific things to fix if rewrite is needed, else empty string.' },
+      expertSummaryPersian: { type: Type.STRING, description: 'Clean 1-sentence Persian artistic assessment for quality card.' },
+    },
+    required: [
+      'topicsPreserved',
+      'naturalSingablePersian',
+      'rhymeAndBalance',
+      'chorusImpact',
+      'musicMatchesUserAndLyrics',
+      'musicPromptCoherent',
+      'rhymeScore',
+      'meterScore',
+      'narrativeScore',
+      'overallScore',
+      'needsLyricsRewrite',
+      'needsMusicPromptFix',
+      'fixDirectives',
+      'expertSummaryPersian',
+    ],
+  };
+
+  const criticResp = await callGeminiStructured<Stage3CriticOutput>({
+    userApiKey,
+    systemInstruction,
+    userMessage,
+    responseSchema: criticSchema,
+    timeoutMs: 16000,
+    models: ['gemini-3.5-flash-lite', 'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'],
+  });
+
+  const normalizeQcScore = (val: unknown, fallback: number): number => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    const scaled = n <= 1 ? n * 100 : n;
+    return Math.min(99, Math.max(60, Math.round(scaled)));
+  };
+
+  if (criticResp.success && criticResp.data) {
+    const c = criticResp.data;
+    const normRhyme = normalizeQcScore(c.rhymeScore, baseAudit.rhymeScore);
+    const normMeter = normalizeQcScore(c.meterScore, baseAudit.meterScore);
+    const normNarrative = normalizeQcScore(c.narrativeScore, baseAudit.narrativeScore);
+    const normOverall = normalizeQcScore(
+      c.overallScore,
+      Math.round(normRhyme * 0.35 + normMeter * 0.3 + normNarrative * 0.35)
+    );
+
+    const deterministicMissing = anchors.keywords.length >= 2 && keywordCoverageRatio < 0.6;
+    const promptTooBloated = instCount > 7;
+    const lyricsFail =
+      !c.topicsPreserved ||
+      !c.naturalSingablePersian ||
+      !c.rhymeAndBalance ||
+      !c.chorusImpact ||
+      !baseAudit.passed ||
+      deterministicMissing ||
+      emptyOutro;
+    const musicFail = !c.musicMatchesUserAndLyrics || !c.musicPromptCoherent || promptTooBloated;
+
+    const extraFixes: string[] = [];
+    if (c.fixDirectives) extraFixes.push(c.fixDirectives);
+    if (deterministicMissing) {
+      extraFixes.push(`کلمات و مفاهیم جاافتاده از درخواست کاربر را حتماً به‌صورت طبیعی در متن بگنجان: ${missingKeywords.slice(0, 6).join('، ')}`);
+    }
+    if (emptyOutro) {
+      extraFixes.push('بخش [Outro] نباید خالی باشد؛ ۲ مصراع پایانی ماندگار و متناسب با فضای ترانه اضافه کن.');
+    }
+    if (promptTooBloated) {
+      extraFixes.push('تعداد سازها در پرامپت موسیقی را به ۳ تا ۵ ساز کاملاً هماهنگ محدود کن.');
+    }
+
+    return {
+      ...c,
+      rhymeScore: normRhyme,
+      meterScore: normMeter,
+      narrativeScore: normNarrative,
+      overallScore: normOverall,
+      needsLyricsRewrite: c.needsLyricsRewrite || lyricsFail || normOverall < 78,
+      needsMusicPromptFix: c.needsMusicPromptFix || musicFail,
+      fixDirectives: extraFixes.join(' | '),
+    };
+  }
+
+  // Deterministic fallback QC if critic call timed out
+  const deterministicMissing = anchors.keywords.length >= 2 && keywordCoverageRatio < 0.6;
+  return {
+    topicsPreserved: !deterministicMissing,
+    naturalSingablePersian: baseAudit.passed,
+    rhymeAndBalance: baseAudit.rhymeScore >= 72,
+    chorusImpact: /\[[^\]]*(chorus|hook|tarjea|refrain)[^\]]*\]/i.test(lyricsData.lyrics),
+    musicMatchesUserAndLyrics: true,
+    musicPromptCoherent: instCount >= 1 && instCount <= 7,
+    rhymeScore: baseAudit.rhymeScore,
+    meterScore: baseAudit.meterScore,
+    narrativeScore: deterministicMissing ? Math.min(68, baseAudit.narrativeScore) : baseAudit.narrativeScore,
+    overallScore: deterministicMissing ? Math.min(72, baseAudit.overallScore) : baseAudit.overallScore,
+    needsLyricsRewrite: !baseAudit.passed || deterministicMissing || emptyOutro,
+    needsMusicPromptFix: instCount > 7 || !musicData.musicPrompt,
+    fixDirectives: deterministicMissing
+      ? `مفاهیم کلیدی درخواست کاربر باید صریح در متن و ترجیع‌بند حضور داشته باشند: ${missingKeywords.slice(0, 6).join('، ')}`
+      : '',
+    expertSummaryPersian: baseAudit.notes || 'ارزیابی وزن، قافیه و انسجام روایی انجام شد.',
   };
 }
 
@@ -1411,19 +1965,18 @@ async function startServer() {
     });
   });
 
-  // Main chatbot composition endpoint
+  // Main chatbot composition endpoint (Separated 3-Stage Architecture: Lyrics -> Music Prompt -> Quality Control & Internal Rewrite)
   app.post('/api/chat', async (req, res) => {
     const {
       prompt = '',
-      musicGenre = 'رپ و هیپ‌هاپ',
+      musicGenre = 'رپ بوم‌بپ کلاسیک ۹۰s (90s Boom Bap)',
       songStructure = 'ترانه کامل با ورس، کورس و بریج',
       tempoBpm = 'خودکار بر اساس سبک',
       vocalType = 'با صدای مرد',
-      mood = 'حماسی و ملی',
+      mood = 'حماسی و ملی میهنی',
       language = 'فارسی',
       languages = [],
       conversationHistory = [],
-      provider = 'auto',
       userApiKey = '',
       selectedInstruments = [],
     } = req.body || {};
@@ -1432,152 +1985,228 @@ async function startServer() {
       return res.status(400).json({ error: 'لطفاً پیام یا موضوع ترانه خود را بنویسید.' });
     }
 
-    const activeLangs = languages.length > 0 ? languages : (Array.isArray(language) ? language : [language]);
-    const langString = activeLangs.join(' + ');
-    const instrumentsText =
-      Array.isArray(selectedInstruments) && selectedInstruments.length > 0
-        ? selectedInstruments.join(', ')
-        : 'Auto-matched to genre & emotional atmosphere';
-    const literaryContext = formatLiteraryContextForAI(prompt, mood, musicGenre);
+    const activeLangs: string[] =
+      Array.isArray(languages) && languages.length > 0
+        ? languages
+        : Array.isArray(language)
+        ? language
+        : [language || 'فارسی'];
+    const langString =
+      activeLangs.length > 1 ? `چندزبانه (${activeLangs.join(' و ')})` : activeLangs[0];
 
+    const instList = Array.isArray(selectedInstruments) ? selectedInstruments : [];
+    const instrumentsText =
+      instList.length > 0 ? instList.join(', ') : 'Auto-matched to genre & emotional atmosphere';
+    const literaryContext = formatLiteraryContextForAI(prompt, mood, musicGenre);
+    const anchors = extractMandatoryPromptAnchors(prompt);
     const randomNonce = `${Date.now()}-${Math.floor(Math.random() * 1000000)}`;
 
-    const systemPrompt = `You are the master poet-songwriter, literary scholar, and Suno AI (v4) sound director of "ترانه سرای فرخزاد" (Farrokhzad Songwriter Studio).
-You write like a true celebrated Persian poet and lyricist (شاعر و ترانه‌سرای مولف): deeply original, semantically coherent, rhythmically balanced in Persian prosody (وزن و ضرب‌آهنگ), and faithfully anchored to the user's exact topic and story.
+    const hasApiKey =
+      (userApiKey && userApiKey.trim().length > 0) ||
+      (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
 
-TARGET PARAMETERS:
-- Exact User Theme/Story: "${prompt}"
-- Selected Music Genre / Style: "${musicGenre}"
-- Song Structure / Type: "${songStructure}"
-- Tempo & BPM: "${tempoBpm}"
-- Vocalist preference: "${vocalType}"
-- Mood & Emotional Atmosphere: "${mood}"
-- Requested Instruments: ${instrumentsText}
-- Language(s): "${langString}"
-- Dynamic Nonce Seed: "${randomNonce}"
+    if (hasApiKey) {
+      try {
+        // STAGE 1: Independent Persian Lyricist Generation
+        const stage1 = await generateLyricsStage({
+          prompt,
+          musicGenre,
+          songStructure,
+          tempoBpm,
+          vocalType,
+          mood,
+          langString,
+          instrumentsText,
+          literaryContext,
+          conversationHistory,
+          anchors,
+          nonce: randomNonce,
+          userApiKey,
+        });
 
-${literaryContext}
+        if (stage1.success && stage1.data?.lyrics) {
+          let currentLyrics = stage1.data;
 
-══════════════════════════════════════════════════════════════════════
-1. STRICT ANTI-TEMPLATE & TOPIC IMMERSION MANDATE (هر موضوع، جهان و قصه منحصربه‌فرد خود را می‌طلبد):
-══════════════════════════════════════════════════════════════════════
-- NEVER reuse generic lyrics or one-size-fits-all phrases across different subjects!
-- NEVER write self-referential meta-phrases anywhere in the lyrics or composerNote (DO NOT write "این ترانه", "این اثر با الهام از", "الهام گرفته شده", "هر سطر این شعر", "مکتب سرایی", or "به سبک فلان شاعر"). Live 100% INSIDE the characters, scenes, sensations, and story of "${prompt}"!
-- Every verse, pre-chorus, chorus, and bridge MUST concretely engage with the exact nouns, conflict, setting, era, and emotional dilemma of "${prompt}".
-- If the user asks about a historical or epic figure (e.g. رستم و سهراب، کاوه و ضحاک), draw directly from Shahnameh ethos, dramatic dialogue, and classical imagery; if the user asks about modern heartbreak, labor, autumn rain, freedom, or street rap, match the authentic lexicon and real lived details of THAT exact subject.
-- In "musicPrompt", build a completely tailored Suno v4 English production blueprint reflecting "${musicGenre}", "${mood}", "${tempoBpm}", and explicitly weaving in the user's requested instruments (${instrumentsText}) plus exact acoustic space, harmonic key/modulation, and vocal processing.
-
-══════════════════════════════════════════════════════════════════════
-2. POETIC CRAFT: PROSODY, MEANING & ZERO FORCED RHYMES (وزن، قافیه اصیل و پرهیز مطلق از لعاب بی‌معنی):
-══════════════════════════════════════════════════════════════════════
-- PROSODIC SYMMETRY (وزن و هماهنگی مصراع‌ها): Keep syllable cadence and natural Persian stress consistent within each stanza so a vocalist can actually sing the melody effortlessly.
-- NO FORCED OR PADDED RHYMES (پرهیز قطعی از قافیه زوری و وصله‌پینه‌ای): Never attach irrelevant words just to force an end-rhyme. Every rhyming word must arise organically from the meaning of the sentence and carry emotional or narrative weight.
-- CAUSAL NARRATIVE COHESION (زنجیره روایی و معنایی): Lines must connect logically like scenes in a film — setup in Verse 1, core thesis in Chorus, twist/deepening in Verse 2, epiphany/climax in Bridge, resolution in Outro.
-- If the selected instruments include specific soloists (e.g. تار، سنتور، کمانچه، گیتار الکتریک، ساکسیفون), place dedicated English bracket cues such as [Bridge: Emotional Solo ...] inside the lyrics.
-
-══════════════════════════════════════════════════════════════════════
-3. DIVERSE SONG STRUCTURES (تنوع ساختار ترانه):
-══════════════════════════════════════════════════════════════════════
-Adapt your English bracket section headers to "${songStructure}":
-- Epic 4-Act Storytelling: [Prologue: Atmospheric Intro], [Act 1: Setting the Scene], [Chorus: Core Emotional Hook], [Act 2: Rising Conflict], [Act 3: Turning Point], [Climax / Bridge: Revelation], [Act 4 / Resolution], [Outro: Lingering Epilogue]
-- 32-Bar Cinematic Rap: [Intro: Atmospheric Beat], [Bars 1-8: Setup], [Bars 9-16: Escalation], [Hook: Punchy Refrain], [Bars 17-24: Perspective Twist], [Bars 25-32: Climactic Verse], [Breakdown: Spoken Realization], [Outro: Fading Beat]
-- Modern Chahar-Pareh: [Stanza 1: Poetic Imagery], [Stanza 2: Deepening Dilemma], [Refrain / Tarjea: Rhythmic Theme], [Stanza 3: Turning Point], [Stanza 4: Climax], [Outro: Melodic Resolution]
-- She'er Nou Nimai: [Movement 1: Free Metrical Opening], [Melodic Theme: Rhythmic Progression], [Movement 2: Shifting Cadence], [Crescendo: Climax of Thought], [Resolution: Poetic Stillness]
-- Traditional Dastgah: [Pishdaramad: Instrumental Prelude], [Avaz / Daramad: Classical Tahrir Vocal], [Tasnif: Band 1], [Tarjea / Chorus], [Tasnif: Band 2], [Forood / Outro]
-- Otherwise adapt naturally with English bracket cues matching "${songStructure}" (such as [Intro: ...], [Verse 1: ...], [Pre-Chorus: ...], [Chorus: ...], [Verse 2: ...], [Bridge: ...], [Final Chorus: ...], [Outro: ...]).
-
-══════════════════════════════════════════════════════════════════════
-4. OUTPUT REQUIREMENTS:
-══════════════════════════════════════════════════════════════════════
-- Full length: 24 to 34 poetic lines (مصراع) excluding bracket headers.
-- Section tags inside "lyrics" MUST be English in square brackets; lyric lines MUST be in ${langString}.
-- "musicPrompt", "tempoAndKey", "instrumentation", "excludeStyles" MUST be in precise English.
-- "poeticMeter" & "rhymeScheme": Accurate Persian prosody & rhyme description (e.g. بحر متقارب مثمن مقصور، رمل یا هجایی آزاد موزون).
-- "composerNote": Rich, direct Persian literary & musical analysis of the song's central metaphor, narrative arc, prosodic meter, and arrangement (do NOT start with "با الهام از..." or "این اثر با الهام..." — analyze the song directly).`;
-
-    const userMessage = `Compose a COMPLETE, ORIGINAL, DEEP MASTERWORK SONG (24 to 34 poetic lines) specifically about:
-Theme / Story Topic: "${prompt}"
-Music Genre: ${musicGenre}
-Song Structure: ${songStructure}
-Tempo: ${tempoBpm}
-Vocalist: ${vocalType}
-Mood: ${mood}
-Requested Instruments: ${instrumentsText}
-Language: ${langString}
-Seed: ${randomNonce}
-
-CRITICAL RULES:
-1. Stay 100% anchored to the exact story and imagery of "${prompt}" — zero generic filler!
-2. Maintain smooth prosodic rhythm (وزن موزون و خوش‌آهنگ) and natural, meaningful rhymes without forced padding.
-3. Explicitly honor the genre ("${musicGenre}"), structure ("${songStructure}"), and requested instruments (${instrumentsText}) in both lyric cues and English Suno v4 metadata.
-${conversationHistory.length > 0 ? `History context: ${JSON.stringify(conversationHistory.slice(-3))}` : ''}`;
-
-    // Execution with Rhyme, Meter & Narrative Validation & Automatic Retry Loop
-    const MAX_RETRIES = 2; // Up to 2 retries if rhyme, meter or narrative fails validation
-    let attemptsCount = 0;
-    let finalResult: SongGenerationResult | null = null;
-    let finalSource = '';
-    let finalWarning: string | undefined = undefined;
-    let previousAudit: any = null;
-
-    // Retry loop
-    while (attemptsCount <= MAX_RETRIES) {
-      attemptsCount++;
-      const currentNonce = `${randomNonce}-try${attemptsCount}`;
-      const attemptUserMsg = attemptsCount === 1
-        ? userMessage
-        : `${userMessage}
-
-[RETRY MANDATE #${attemptsCount} - دستور اکید مکتب ترانه‌سرای فرخزاد: بازنویسی شاعرانه، افزایش طول و ارتقای قصه ترانه]:
-نسخه قبلی در سیستم اعتبارسنجی بک‌اند به دلیل کوتاهی بیش از حد یا ضعف در پیوند داستانی ابیات مردود شد (نمره قافیه: ${previousAudit?.rhymeScore || 65}، نمره وزن: ${previousAudit?.meterScore || 70}، نمره روایت: ${previousAudit?.narrativeScore || 60}).
-تذکرات الزامی بازنویسی:
-۱. ترانه نباید کوتاه باشد! یک اثر کامل و بلند (حداقل ۲۴ تا ۳۲ مصراع) متناسب با ساختار انتخابی بسرای.
-۲. دقیقاً مثل یک شاعر و ترانه‌سرای مولف فکر کن و کل داستان «${prompt}» را با ظرافت و عمق روایت کن.
-۳. از آوردن کلمات بی‌ربط فقط برای جور کردن قافیه اکیداً پرهیز کن؛ هر مصراع باید دارای معنای منطقی، زیبا و زاینده‌ی روایت باشد.
-۴. پرامپت موسیقی سونو اصلا نباید کلیشه‌ای و تکراری باشد؛ جزییات آکوستیک، مدولاسیون و سازبندی دقیق را درج کن. Seed: ${currentNonce}`;
-
-      let aiResp: any = null;
-
-      // تلاش با هوش مصنوعی اختصاصی استودیو (Gemini داخلی)
-      if (process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY') {
-        try {
-          aiResp = await callSelectedAIProvider({
+          // STAGE 2: Independent Suno v4 Music Producer Call (driven by lyrics + exact user settings)
+          const fallbackProfile = resolveGenreMusicalProfile(musicGenre, normalizePersian(prompt));
+          const stage2Initial = await generateMusicPromptStage({
+            prompt,
+            lyrics: currentLyrics.lyrics,
+            title: currentLyrics.title,
+            musicGenre,
+            songStructure,
+            tempoBpm,
+            vocalType,
+            mood,
+            selectedInstruments: instList,
             userApiKey,
-            systemPrompt,
-            userMessage: attemptUserMsg,
           });
-        } catch {
-          // Fall through to smart studio engine
+
+          let currentMusic: Stage2MusicOutput =
+            stage2Initial.success && stage2Initial.data?.musicPrompt
+              ? stage2Initial.data
+              : {
+                  musicPrompt: `${fallbackProfile.englishSubGenre}, ${(instList.length > 0 ? instList.map((i) => INSTRUMENT_TAG_MAP[i] || i) : fallbackProfile.defaultInstruments).slice(0, 4).join(', ')}, ${fallbackProfile.space}, ${fallbackProfile.bpmRange[0]} BPM, ${fallbackProfile.keys[0]}`,
+                  tempoAndKey: `${fallbackProfile.bpmRange[0]} BPM · ${fallbackProfile.keys[0]}`,
+                  instrumentation: (instList.length > 0
+                    ? instList.map((i) => INSTRUMENT_TAG_MAP[i] || i)
+                    : fallbackProfile.defaultInstruments
+                  )
+                    .slice(0, 4)
+                    .join(', '),
+                  excludeStyles: fallbackProfile.exclude,
+                };
+
+          // STAGE 3: Internal 6-Point Quality Control Gate
+          let qc = await runInternalQualityControl({
+            prompt,
+            lyricsData: currentLyrics,
+            musicData: currentMusic,
+            musicGenre,
+            songStructure,
+            tempoBpm,
+            vocalType,
+            mood,
+            selectedInstruments: instList,
+            anchors,
+            userApiKey,
+          });
+
+          let totalPasses = 1;
+
+          // Internal Auto-Rewrite if any critical criterion failed (invisible to user)
+          if (qc.needsLyricsRewrite || qc.needsMusicPromptFix) {
+            totalPasses = 2;
+
+            if (qc.needsLyricsRewrite) {
+              const stage1Revised = await generateLyricsStage({
+                prompt,
+                musicGenre,
+                songStructure,
+                tempoBpm,
+                vocalType,
+                mood,
+                langString,
+                instrumentsText,
+                literaryContext,
+                conversationHistory,
+                anchors,
+                nonce: `${randomNonce}-qc2`,
+                userApiKey,
+                revisionFeedback: qc.fixDirectives || 'Preserve all user entities, natural fluent Persian, cohesive rhymes and balanced vocal lines.',
+                previousLyrics: currentLyrics.lyrics,
+              });
+              if (stage1Revised.success && stage1Revised.data?.lyrics) {
+                currentLyrics = stage1Revised.data;
+              }
+            }
+
+            if (qc.needsMusicPromptFix || qc.needsLyricsRewrite) {
+              const stage2Revised = await generateMusicPromptStage({
+                prompt,
+                lyrics: currentLyrics.lyrics,
+                title: currentLyrics.title,
+                musicGenre,
+                songStructure,
+                tempoBpm,
+                vocalType,
+                mood,
+                selectedInstruments: instList,
+                userApiKey,
+                fixNotes: qc.needsMusicPromptFix ? qc.fixDirectives : undefined,
+              });
+              if (stage2Revised.success && stage2Revised.data?.musicPrompt) {
+                currentMusic = stage2Revised.data;
+              }
+            }
+
+            qc = await runInternalQualityControl({
+              prompt,
+              lyricsData: currentLyrics,
+              musicData: currentMusic,
+              musicGenre,
+              songStructure,
+              tempoBpm,
+              vocalType,
+              mood,
+              selectedInstruments: instList,
+              anchors,
+              userApiKey,
+            });
+          }
+
+          const finalRhymeScore = Math.min(99, Math.max(60, Math.round(qc.rhymeScore || 85)));
+          const finalMeterScore = Math.min(99, Math.max(60, Math.round(qc.meterScore || 85)));
+          const finalNarrativeScore = Math.min(99, Math.max(60, Math.round(qc.narrativeScore || 86)));
+          const finalOverall = Math.min(
+            99,
+            Math.max(
+              60,
+              Math.round(qc.overallScore || finalRhymeScore * 0.35 + finalMeterScore * 0.3 + finalNarrativeScore * 0.35)
+            )
+          );
+          const passed =
+            qc.topicsPreserved &&
+            qc.naturalSingablePersian &&
+            qc.chorusImpact &&
+            qc.musicPromptCoherent &&
+            finalOverall >= 76;
+
+          const qualityAudit: SongQualityAudit = {
+            rhymeScore: finalRhymeScore,
+            meterScore: finalMeterScore,
+            narrativeScore: finalNarrativeScore,
+            overallScore: finalOverall,
+            verdict: finalOverall >= 86 && passed ? 'عالی و تأییدشده' : passed ? 'خوب' : 'نیاز به بهینه‌سازی',
+            passed,
+            notes: qc.expertSummaryPersian || 'تطابق موضوعی، زبان خوش‌خوان فارسی، ترجیع‌بند و انسجام پرامپت موسیقی بررسی شد.',
+            attemptsMade: totalPasses,
+          };
+
+          // Strictly preserve all user-chosen parameters in final output
+          const finalResult: SongGenerationResult = {
+            title: currentLyrics.title,
+            language: langString,
+            vocalType,
+            mood,
+            genre: musicGenre,
+            songType: songStructure,
+            poeticMeter: currentLyrics.poeticMeter,
+            rhymeScheme: currentLyrics.rhymeScheme,
+            composerNote: currentLyrics.composerNote,
+            lyrics: currentLyrics.lyrics,
+            musicPrompt: currentMusic.musicPrompt,
+            tempoAndKey: currentMusic.tempoAndKey,
+            instrumentation: currentMusic.instrumentation,
+            excludeStyles: currentMusic.excludeStyles,
+            qualityAudit,
+          };
+
+          return res.json({
+            result: finalResult,
+            source: stage1.source,
+          });
         }
-      }
 
-      if (!aiResp || !aiResp.success || !aiResp.result) {
-        // Built-in online AI not available or quota limit; immediately proceed to studio composition engine
-        break;
-      }
-
-      const audit = analyzeSongQualityAudit(aiResp.result.lyrics || '', musicGenre, prompt);
-      audit.attemptsMade = attemptsCount;
-      aiResp.result.qualityAudit = audit;
-      previousAudit = audit;
-
-      if (audit.passed || attemptsCount > MAX_RETRIES) {
-        finalResult = aiResp.result;
-        finalSource = aiResp.source;
-        finalWarning = aiResp.warning;
-        break;
+        // Propagate upstream Gemini API errors clearly if AI could not respond
+        if (stage1.error) {
+          console.error('[Gemini Pipeline Error]:', stage1.error);
+          if (
+            stage1.error.includes('API_KEY_INVALID') ||
+            stage1.error.includes('PERMISSION_DENIED') ||
+            stage1.error.includes('403')
+          ) {
+            return res.status(502).json({
+              error: 'کلید هوش مصنوعی در تنظیمات پروژه نامعتبر است یا دسترسی لازم را ندارد (Settings > Secrets).',
+            });
+          }
+        }
+      } catch (pipelineErr: any) {
+        console.error('[3-Stage Songwriting Pipeline Error]:', pipelineErr?.message || pipelineErr);
       }
     }
 
-    if (finalResult) {
-      return res.json({
-        result: finalResult,
-        source: finalSource,
-        warning: finalWarning,
-      });
-    }
-
-    // Studio Farrokhzad Composition Engine (تولید هوشمند و خودکار ترانه)
+    // Emergency offline engine if Gemini is temporarily unavailable (rate-limit / offline)
     const crafted = craftSong({
       prompt,
       genre: musicGenre,
@@ -1597,7 +2226,7 @@ ${conversationHistory.length > 0 ? `History context: ${JSON.stringify(conversati
     return res.json({
       result: crafted,
       source: 'studio-engine',
-      warning: 'ترانه با هوش داستانی و موسیقایی اختصاصی استودیو فرخزاد با موفقیت سروده شد.',
+      warning: 'اتصال موقتاً به موتور جایگزین استودیو منتقل شد.',
     });
   });
 
@@ -1752,7 +2381,7 @@ Return ONLY a JSON object:
     { "rhyme": "کلمه قافیه ۳", "meaning": "توضیح معنایی و ارتباط با خط داستانی ترانه", "sampleLine": "مصراع نمونه موزون دارای این قافیه" }
   ]
 }`;
-        const rhymeModels = ['gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
+        const rhymeModels = ['gemini-3-flash-preview', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-4-hydrogen'];
         for (const rModel of rhymeModels) {
           let timeoutHandle: NodeJS.Timeout | null = null;
           try {

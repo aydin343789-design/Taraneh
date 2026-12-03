@@ -437,101 +437,101 @@ export const DEFAULT_LANGUAGES = [
 export const QUICK_PROMPTS = [
   {
     title: 'تکست رپ اعتراضی و خیابانی (بیس ۸۰۸ سنگین)',
-    genre: 'رپ و هیپ‌هاپ (Rap & Hip-Hop)',
-    songType: 'تکست رپ چند ورس با هوک و پانچ‌لاین (Rap Bars & Catchy Hook)',
+    genre: GENRE_OPTIONS[4].label, // رپ هاردکور خیابانی و اعتراضی
+    songType: SONG_TYPE_OPTIONS[4].label, // تکست رپ چند ورس با هوک و پانچ‌لاین
     prompt:
-      'یک تکست رپ اعتراضی خیابانی با فلو تند، قافیه‌های چندسیلابی پیوسته، بیت بوم‌بپ سنگین و بیس ۸۰۸ درباره خروش نسل جوان، بیداری و ایستادگی با صدای مرد بنویس',
-    vocal: 'با صدای مرد (Male Solo)',
-    mood: 'اعتراضی، دارک و خیابانی (Protest & Street Gritty)',
-    tempo: 'متوسط و ریتمیک (90-115 BPM)',
+      'یک تکست رپ اعتراضی خیابانی با فلو تند، قافیه‌های چندسیلابی پیوسته، بیت کوبنده و بیس ۸۰۸ درباره خروش نسل جوان، بیداری و ایستادگی با صدای مرد بنویس',
+    vocal: VOCAL_OPTIONS[7].label, // فلو کوبنده رپ
+    mood: MOOD_OPTIONS[1].label, // اعتراضی، دارک و خیابانی
+    tempo: TEMPO_OPTIONS[2].label, // متوسط (85-110 BPM)
     languages: ['فارسی'],
   },
   {
     title: 'راک آلترناتیو آتشین با گیتار الکتریک و درامز',
-    genre: 'راک و متال (Rock & Metal)',
-    songType: 'ترانه کامل با ورس، کورس و بریج (Full Song: Verse-Chorus-Bridge)',
+    genre: GENRE_OPTIONS[12].label, // راک کلاسیک و آلترناتیو
+    songType: SONG_TYPE_OPTIONS[10].label, // راک آنتم با سولو گیتار الکتریک
     prompt:
       'یک ترانه راک آلترناتیو آتشین و پرانرژی با ریف‌های سنگین گیتار الکتریک دیستورشن، سولو کوبنده و درامز زنده درباره شکستن قفس و فریاد رهایی بنویس',
-    vocal: 'با صدای مرد (Male Solo)',
-    mood: 'انگیزشی و پرانرژی (Hype & Motivational)',
-    tempo: 'تند و پرحرارت (120-145+ BPM)',
+    vocal: VOCAL_OPTIONS[2].label, // صدای مرد راک خشن
+    mood: MOOD_OPTIONS[8].label, // انگیزشی و تسخیرناپذیر
+    tempo: TEMPO_OPTIONS[4].label, // تند (135-165+ BPM)
     languages: ['فارسی'],
   },
   {
     title: 'تصنیف اصیل سنتی در دستگاه شور با سه‌تار و دف',
-    genre: 'سنتی و دستگاهی اصیل (Traditional Sonati)',
-    songType: 'غزل، تصنیف و آواز دستگاهی (Ghazal & Traditional Tasnif)',
+    genre: GENRE_OPTIONS[10].label, // سنتی و دستگاهی اصیل
+    songType: SONG_TYPE_OPTIONS[6].label, // تصنیف، غزل و آواز دستگاهی کهن
     prompt:
       'یک تصنیف عارفانه و پرشور سنتی در دستگاه شور و گوشه حجاز با نوای سه‌تار، نی، تنبک و دف و تحریرهای اصیل آوازی بنویس',
-    vocal: 'با صدای زن (Female Solo)',
-    mood: 'عرفانی و صوفیانه (Mystical & Spiritual)',
-    tempo: 'آرام و اسلو (65-85 BPM)',
+    vocal: VOCAL_OPTIONS[3].label, // صدای زن سوپرانو
+    mood: MOOD_OPTIONS[9].label, // عرفانی، صوفیانه و کیهانی
+    tempo: TEMPO_OPTIONS[1].label, // آرام (55-80 BPM)
     languages: ['فارسی'],
   },
   {
-    title: 'سرود حماسی آزادی ایران و بازگشت شیر و خورشید',
-    genre: 'حماسی و سینمایی سمفونیک (Cinematic Epic)',
-    songType: 'سرود ملی و مارش باشکوه حماسی (National Anthem & March)',
+    title: 'سرود حماسی جاویدنامان وطن و سربازان گارد جاویدان',
+    genre: GENRE_OPTIONS[20].label, // حماسی و سینمایی سمفونیک
+    songType: SONG_TYPE_OPTIONS[19].label, // سرود ملی و مارش باشکوه حماسی
     prompt:
-      'یک سرود حماسی ملی میهنی در مورد آزادی ایران از دست دولت ستمگر، بازگشت شاه به وطن و انقلاب شیر و خورشید با صدای مرد و کر ارکسترال بنویس',
-    vocal: 'با صدای مرد (Male Solo)',
-    mood: 'حماسی و ملی میهنی (Epic & Patriotic)',
-    tempo: 'تند و پرحرارت (120-145+ BPM)',
+      'یک ترانهٔ حماسی و احساسی دربارهٔ جاویدنامان وطن بساز که با فدا کردن جانشان به ستاره‌هایی در پیشانی ایران تبدیل شده‌اند. ما سربازان گارد جاویدان، در کنار شاه و میهن، تا ابد ادامه‌دهندهٔ راه آنان هستیم و هرگز نمی‌گذاریم نام و یادشان فراموش شود.',
+    vocal: VOCAL_OPTIONS[6].label, // همخوانی گروهی کُرال حماسی
+    mood: MOOD_OPTIONS[0].label, // حماسی و ملی میهنی
+    tempo: TEMPO_OPTIONS[2].label, // متوسط (85-110 BPM)
     languages: ['فارسی'],
   },
   {
     title: 'ترک دریل دارک مدرن با اسلاید ۸۰۸ و گیتار',
-    genre: 'ترپ و دریل دارک (Dark Trap & Drill)',
-    songType: 'تکست رپ چند ورس با هوک و پانچ‌لاین (Rap Bars & Catchy Hook)',
+    genre: GENRE_OPTIONS[1].label, // ترپ و دریل دارک مدرن
+    songType: SONG_TYPE_OPTIONS[5].label, // دریل دارک با ساختار دراپ
     prompt:
       'یک ترک دریل دارک مدرن با گیتار سمپل غمگین، های‌هت‌های تریپلت فوق‌سریع و اسلاید ۸۰۸ درباره واقعیت‌های تلخ شب‌های شهر بنویس',
-    vocal: 'با صدای مرد (Male Solo)',
-    mood: 'اعتراضی، دارک و خیابانی (Protest & Street Gritty)',
-    tempo: 'تند و پرحرارت (120-145+ BPM)',
+    vocal: VOCAL_OPTIONS[7].label, // فلو کوبنده رپ
+    mood: MOOD_OPTIONS[1].label, // اعتراضی، دارک و خیابانی
+    tempo: TEMPO_OPTIONS[4].label, // تند (135-165+ BPM)
     languages: ['فارسی'],
   },
   {
     title: 'ترانه شاد ۶/۸ بندری با نی‌انبان و دمام جنوب',
-    genre: 'فولکلور و موسیقی نواحی (Folkloric & Regional)',
-    songType: 'ترک پارتی با دراپ الکترونیک (Dance Track & Drop)',
+    genre: GENRE_OPTIONS[22].label, // شاد بندری ۶/۸ و موسیقی جنوب
+    songType: SONG_TYPE_OPTIONS[13].label, // قطعه شاد پایکوبی ۶/۸
     prompt:
       'یک ترانه شاد پرانرژی ۶/۸ بندری با نوای اصیل نی‌انبان، دمام، کسر و دست‌افشانی پرشور لب دریا و جشن عروسی بنویس',
-    vocal: 'دو صدایی زن و مرد (Duet)',
-    mood: 'شاد و ریتمیک (جشن، عروسی و رقص)',
-    tempo: 'تند و پرحرارت (120-145+ BPM)',
+    vocal: VOCAL_OPTIONS[5].label, // دو صدایی همخوانی زن و مرد
+    mood: MOOD_OPTIONS[6].label, // شاد و ریتمیک
+    tempo: TEMPO_OPTIONS[3].label, // شاد ۶/۸ (115-130 BPM)
     languages: ['فارسی'],
   },
   {
     title: 'آر اند بی و نئو سول مخملی با ساکسوفون شبانه',
-    genre: 'آر اند بی و نئو سول (R&B & Neo-Soul)',
-    songType: 'بالاد احساسی و ملودیک (Emotional Melodic Ballad)',
+    genre: GENRE_OPTIONS[18].label, // آر اند بی، نئو سول و فانک
+    songType: SONG_TYPE_OPTIONS[11].label, // اسلو جم و آر اند بی
     prompt:
       'یک ترانه آرام و مخملی R&B نئو سول شبانه با صدای پیانو الکتریک فندر رودز و ساکسوفون در هوای باران پاییزی بنویس',
-    vocal: 'با صدای زن (Female Solo)',
-    mood: 'احساسی و عاشقانه (Romantic & Emotional)',
-    tempo: 'آرام و اسلو (65-85 BPM)',
+    vocal: VOCAL_OPTIONS[4].label, // صدای زن مخملی آلتو
+    mood: MOOD_OPTIONS[5].label, // احساسی، پرشور و عاشقانه پاک
+    tempo: TEMPO_OPTIONS[1].label, // آرام (55-80 BPM)
     languages: ['فارسی'],
   },
   {
     title: 'ملودیک هاوس و کلاب دنس با دراپ الکترونیک',
-    genre: 'الکترونیک، هاوس و تکنو (EDM & House)',
-    songType: 'ترک پارتی با دراپ الکترونیک (Dance Track & Drop)',
+    genre: GENRE_OPTIONS[15].label, // الکترونیک، هاوس و تکنو
+    songType: SONG_TYPE_OPTIONS[12].label, // ترک پارتی با بیلدآپ و دراپ الکترونیک
     prompt:
       'یک موزیک الکترونیک پروگرسیو هاوس با آرپژهای آنالوگ، خط بیس پامپینگ و دراپ پرحرارت کلاب برای اوج پایکوبی بنویس',
-    vocal: 'با صدای مرد (Male Solo)',
-    mood: 'شاد و ریتمیک (جشن، عروسی و رقص)',
-    tempo: 'تند و پرحرارت (120-145+ BPM)',
+    vocal: VOCAL_OPTIONS[0].label, // صدای مرد بم و گرم
+    mood: MOOD_OPTIONS[6].label, // شاد و ریتمیک
+    tempo: TEMPO_OPTIONS[3].label, // شاد ۶/۸ / 115-130 BPM
     languages: ['فارسی'],
   },
   {
     title: 'ترانه چندزبانه اقوام: فارسی + کردی + لری + گیلکی',
-    genre: 'تلفیقی و فیوژن جهانی (World & Fusion)',
-    songType: 'ترانه کامل با ورس، کورس و بریج (Full Song: Verse-Chorus-Bridge)',
+    genre: GENRE_OPTIONS[25].label, // تلفیقی و ورلد فیوژن جهانی
+    songType: SONG_TYPE_OPTIONS[1].label, // ترانه کامل با ورس، کورس و بریج
     prompt:
       'یک ترانه چندزبانه حماسی و شورانگیز با ترکیب زبان‌های فارسی، کردی، لری و گیلکی در وصف همبستگی، عشق به وطن و رهایی بنویس',
-    vocal: 'دو صدایی زن و مرد (Duet)',
-    mood: 'حماسی و ملی میهنی (Epic & Patriotic)',
-    tempo: 'متوسط و ریتمیک (90-115 BPM)',
+    vocal: VOCAL_OPTIONS[5].label, // دو صدایی همخوانی زن و مرد
+    mood: MOOD_OPTIONS[0].label, // حماسی و ملی میهنی
+    tempo: TEMPO_OPTIONS[2].label, // متوسط (85-110 BPM)
     languages: ['فارسی', 'کردی', 'لری', 'گیلکی'],
   },
 ];
@@ -668,6 +668,7 @@ export default function App() {
     customInput: '',
   });
 
+  const chatScrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -693,7 +694,13 @@ export default function App() {
     sessions.find((s) => s.id === activeSessionId) || sessions[0];
 
   const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const container = chatScrollContainerRef.current;
+    if (container) {
+      container.scrollTo({
+        top: container.scrollHeight,
+        behavior: 'smooth',
+      });
+    }
   };
 
   useEffect(() => {
@@ -1383,7 +1390,7 @@ ${entry.lyrics}
   return (
     <div
       dir="rtl"
-      className="flex h-screen w-screen overflow-hidden bg-[#090A0F] text-[#F4EFE6] font-sans select-text antialiased"
+      className="fixed inset-0 flex h-[100dvh] max-h-[100dvh] w-full overflow-hidden bg-[#090A0F] text-[#F4EFE6] font-sans select-text antialiased"
     >
       {/* Drawer Overlay for Mobile and Desktop */}
       {isDrawerOpen && (
@@ -3065,44 +3072,43 @@ ${entry.lyrics}
       )}
 
       {/* Main Chat Interface */}
-      <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#090A0F]">
-        {/* Header Bar */}
-        <header className="h-14 sm:h-16 border-b border-[#D4AF37]/25 px-4 sm:px-6 flex items-center justify-between bg-[#0E1017] shrink-0">
-          <div className="flex items-center gap-3">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col h-full overflow-hidden bg-[#090A0F]">
+        {/* Header Bar - Locked at Top */}
+        <header className="sticky top-0 z-30 h-14 sm:h-16 border-b border-[#D4AF37]/25 px-3 sm:px-6 flex items-center justify-between gap-2 bg-[#0E1017]/95 backdrop-blur-md shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setIsDrawerOpen(true)}
-              className="p-2 rounded-xl bg-[#161824] hover:bg-[#202336] text-[#D4AF37] border border-[#D4AF37]/30 transition-colors cursor-pointer"
+              className="p-2 rounded-xl bg-[#161824] hover:bg-[#202336] text-[#D4AF37] border border-[#D4AF37]/30 transition-colors cursor-pointer shrink-0"
               title="باز کردن منوی گفتگوها و تنظیمات"
             >
               <Menu className="w-5 h-5" />
             </button>
 
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-bold text-[#F4EFE6] tracking-tight">
+                <h1 className="text-sm sm:text-base font-bold text-[#F4EFE6] tracking-tight truncate">
                   ترانه سرای فرخزاد
                 </h1>
-                <span className="hidden sm:inline-block text-[10px] bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/35 px-2 py-0.5 rounded-full font-bold">
+                <span className="hidden md:inline-block text-[10px] bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/35 px-2 py-0.5 rounded-full font-bold shrink-0">
                   مکتب ادبی فرخزاد · Suno v4 Pro
                 </span>
               </div>
-              <p className="text-[11px] text-[#8E8779] hidden xs:block truncate max-w-sm sm:max-w-md">
+              <p className="text-[11px] text-[#8E8779] hidden xs:block truncate max-w-xs sm:max-w-md">
                 سبک: <span className="text-[#D4AF37] font-semibold">{activeGenreObj.short}</span> · ساختار: <span className="text-cyan-300 font-semibold">{selectedSongType.split('(')[0].trim()}</span> · حس: <span className="text-emerald-300 font-semibold">{selectedMood.split('(')[0].trim()}</span>
               </p>
             </div>
           </div>
 
           {/* Header Action Buttons */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Active AI Studio Farrokhzad Pill */}
             <div
-              className="px-2.5 py-1 sm:py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 bg-[#D4AF37]/15 text-[#D4AF37] border-[#D4AF37]/40 shadow-xs"
+              className="hidden sm:flex px-2.5 py-1 sm:py-1.5 rounded-xl border text-xs font-semibold items-center gap-1.5 bg-[#D4AF37]/15 text-[#D4AF37] border-[#D4AF37]/40 shadow-xs"
               title="هوش سرایش اختصاصی استودیو فرخزاد - خودکار و فعال"
             >
               <Sparkles className="w-3.5 h-3.5 shrink-0 text-[#D4AF37]" />
-              <span className="hidden sm:inline">هوش سرایش استودیو فرخزاد</span>
-              <span className="sm:hidden">استودیو فرخزاد</span>
+              <span>هوش سرایش استودیو فرخزاد</span>
             </div>
 
             {/* Persian Literary Treasury & Songbook Header Button */}
@@ -3142,7 +3148,7 @@ ${entry.lyrics}
             <button
               type="button"
               onClick={handleStartNewChat}
-              className="h-8 sm:h-9 px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C354] text-[#090A0F] font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-[#D4AF37] hover:bg-[#E5C354] text-[#090A0F] font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               title="شروع گفتگوی جدید"
             >
               <Plus className="w-4 h-4" />
@@ -3151,8 +3157,11 @@ ${entry.lyrics}
           </div>
         </header>
 
-        {/* Chat Messages Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        {/* Chat Messages Body (Isolated internal scroll so Header & Bottom Bar never move) */}
+        <div
+          ref={chatScrollContainerRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-6"
+        >
           {activeSession.messages.length === 0 ? (
             /* Empty State: Rich Dashboard with Genres & Quick Prompts */
             <div className="max-w-4xl mx-auto py-4 sm:py-8 space-y-6">
